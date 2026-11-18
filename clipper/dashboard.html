@@ -143,6 +143,14 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
         <div class="err" id="err"></div>
       </form>
 
+      <details id="settingsBox">
+        <summary>Settings</summary>
+        <div class="field" style="margin-top:10px"><label for="cookies">If YouTube says “confirm you’re not a bot”, download using my login from</label>
+          <select id="cookies"><option value="">Off</option><option value="chrome">Chrome</option><option value="safari">Safari</option>
+          <option value="firefox">Firefox</option><option value="brave">Brave</option><option value="edge">Edge</option><option value="arc">Arc</option></select></div>
+        <p class="hint">Pick the browser where you're logged into YouTube. The first time, your Mac may ask to allow access to the browser's saved data. Click <b>Always Allow</b>.</p>
+      </details>
+
       <details id="presetBox">
         <summary>Facecam presets</summary>
         <div class="preset-list" id="presetList"></div>
@@ -436,6 +444,10 @@ async function clean(folder, mode){
   catch (x) { $('stErr').style.color = ''; $('stErr').textContent = x.message; }
   loadStorage(); loadClips();
 }
+
+// ---------- settings ----------
+api('/api/settings').then(st => { $('cookies').value = st.cookies_browser || ''; });
+$('cookies').onchange = () => api('/api/settings', {cookies_browser: $('cookies').value});
 
 // ---------- boot ----------
 api('/api/presets').then(p => { presets = p; renderPresets(); });

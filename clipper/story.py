@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import numpy as np
 
@@ -15,18 +16,21 @@ WINDOW = 240      # seconds of transcript per LLM call
 OVERLAP = 45      # so a moment on a window edge isn't cut in half
 LEAD, TAIL = 0.3, 0.8  # small padding: breath before, reaction after
 
-SYSTEM = """You are an expert YouTube Shorts editor. You receive a timestamped transcript chunk from a livestream or video.
+SYSTEM = """You are an expert YouTube Shorts editor. You receive a timestamped transcript chunk from a livestream or video (it may be in Hindi/Hinglish, English, or a mix).
 Each line is: [id] mm:ss text. Lines ending with 🔥 had loud reactions or chat spikes (something exciting may have happened on screen).
 
 Find moments that work as a STANDALONE Short of {min_len}-{max_len} seconds (use the timestamps to check the length).
 A good Short:
-- has a hook in the first seconds and a clear payoff: a funny line, fail, win, shock, rage, clutch play, strong opinion, complete mini-story or useful tip
+- has a hook in the first seconds and a clear payoff: a funny line, fail, win, shock, rage, clutch play, roast, strong opinion, complete mini-story or useful tip
 - makes sense to someone who has NOT watched the stream
 - starts at the beginning of a thought and ends right after the payoff or reaction
 Reject: filler, reading chat or donations, greetings, talk about the stream setup, incomplete thoughts, moments that need earlier context.
 
+Be a strict judge. Score 1-10 for how likely the Short goes viral: most ordinary moments are 4-6, give 8+ only to a clear standout, 10 almost never.
+
 Reply with ONLY a JSON array, no other text. Each item:
-{{"start": <first line id>, "end": <last line id>, "title": "<catchy hook title, max 60 characters, same language the speaker uses (Hindi -> Hinglish in Latin letters)>", "why": "<short reason>", "score": <1-10 how likely it goes viral>}}
+{{"start": <first line id>, "end": <last line id>, "title": "<catchy hook title, max 60 characters>", "why": "<max 12 words, in English>", "score": <1-10>}}
+Title language: if the speaker talks Hindi/Hinglish, write the title in Hinglish using ENGLISH letters (e.g. "Bhai ne seedha goli chala di 😂"), never Devanagari. Otherwise use the speaker's language.
 At most 3 items. Reply [] if nothing is good enough."""
 
 
@@ -96,7 +100,7 @@ class _LLM:
         print(f"  loading {repo} (first run downloads ~5 GB)")
         self.model, self.tok = load(repo)
 
-    def ask(self, system: str, user: str, max_tokens: int = 700) -> str:
+    def ask(self, system: str, user: str, max_tokens: int = 450) -> str:
         from mlx_lm import generate
 
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -134,8 +138,10 @@ def pick(transcript: dict, scores: dict[str, np.ndarray], count: int = 15, min_l
             s = sents[k]
             fire = " 🔥🔥" if s["ex"] >= 3 else " 🔥" if s["ex"] >= 1.5 else ""
             lines.append(f"[{k}] {_mmss(s['start'])} {s['text']}{fire}")
+        t0 = time.time()
         try:
             out = llm.ask(system, "\n".join(lines))
+            print(f"    {time.time() - t0:.0f}s", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"    model error: {e}")
             continue
@@ -157,6 +163,16 @@ def pick(transcript: dict, scores: dict[str, np.ndarray], count: int = 15, min_l
             continue
         lo, hi = int(c["start"]), max(int(c["start"]) + 1, int(c["end"]))
         peak = lo + int(np.argmax(total[lo:min(hi, n)])) if hi <= n and hi > lo else lo
+        if re.search(r"[\u0900-\u097F]", c["title"]):  # Devanagari slipped through: romanise it
+            try:
+                fixed = llm.ask("Rewrite this YouTube Shorts title in Hinglish using only English (Latin) letters. "
+                                "Keep it catchy, max 60 characters, keep emojis. Reply with the title only.",
+                                c["title"], max_tokens=60)
+                fixed = re.sub(r"<think>.*?</think>", "", fixed, flags=re.S).strip().strip('"').splitlines()[0]
+                if fixed and not re.search(r"[\u0900-\u097F]", fixed):
+                    c["title"] = fixed[:80]
+            except Exception:  # noqa: BLE001
+                pass
         chosen.append({
             "start": round(c["start"], 2), "end": round(c["end"], 2), "peak": peak,
             "score": round(c["rank"] * 10, 1), "title": c["title"], "reason": c["why"],

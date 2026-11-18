@@ -7,10 +7,33 @@ from pathlib import Path
 from . import tools
 
 
+BROWSERS = ("chrome", "safari", "firefox", "brave", "edge", "arc")
+COOKIES_BROWSER: str | None = None  # set by the CLI (--cookies-browser)
+BOT_HINT = ("YouTube asked to confirm you're not a bot. In the dashboard, open Settings and pick the "
+            "browser you're logged into YouTube with, then retry.")
+
+
+def _base_opts() -> dict:
+    if COOKIES_BROWSER in BROWSERS:
+        return {"cookiesfrombrowser": (COOKIES_BROWSER,)}
+    return {}
+
+
+def friendly(e: Exception) -> str:
+    msg = str(e)
+    if "not a bot" in msg or "Sign in to confirm" in msg:
+        return BOT_HINT
+    if "Private video" in msg or "members-only" in msg.lower():
+        return "This video is private or members-only, so it can't be downloaded."
+    if "is not a valid URL" in msg or "Unsupported URL" in msg:
+        return "That link isn't a video page yt-dlp understands."
+    return msg.replace("ERROR: ", "")[:300]
+
+
 def video_info(url: str) -> tuple[str, dict]:
     import yt_dlp
 
-    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "no_warnings": True}) as ydl:
+    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "no_warnings": True, **_base_opts()}) as ydl:
         info = ydl.extract_info(url, download=False)
     vid = f"{info.get('extractor_key', 'vid')}-{info['id']}"
     return re.sub(r"[^A-Za-z0-9_-]", "_", vid), info
@@ -24,14 +47,15 @@ def download_video(url: str, out: Path, start: float | None, end: float | None) 
     from yt_dlp.utils import download_range_func
 
     opts = {
+        **_base_opts(),
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
         "merge_output_format": "mp4",
         "outtmpl": str(out.parent / "source.%(ext)s"),
         "ffmpeg_location": tools.ffmpeg(),
     }
     if start is not None or end is not None:
+        # cut at the nearest keyframes (no re-encode): a second or two of slack, but far faster
         opts["download_ranges"] = download_range_func(None, [(start or 0, end or float("inf"))])
-        opts["force_keyframes_at_cuts"] = True
     with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([url])
     if not out.exists():

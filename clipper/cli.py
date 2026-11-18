@@ -51,7 +51,11 @@ def _prepare(args) -> tuple[Path, dict]:
         return d, info
 
     print("[1/5] fetching video info")
-    vid, info = download.video_info(args.source)
+    download.COOKIES_BROWSER = args.cookies_browser
+    try:
+        vid, info = download.video_info(args.source)
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"Error: {download.friendly(e)}") from None
     if start is not None or end is not None:
         vid += f"_{int(start or 0)}-{int(end) if end else 'end'}"
     d = WORK / vid
@@ -59,7 +63,10 @@ def _prepare(args) -> tuple[Path, dict]:
     tools.save_json(d / "info.json", {"title": info.get("title"), "url": args.source,
                                       "uploader": info.get("uploader"), "start": start, "end": end})
     print(f"  {info.get('title')!r} by {info.get('uploader')}")
-    download.download_video(args.source, d / "source.mp4", start, end)
+    try:
+        download.download_video(args.source, d / "source.mp4", start, end)
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"Error: {download.friendly(e)}") from None
     if not args.no_chat and not (d / "chat.json").exists():
         print("  downloading chat replay (Ctrl+C skips it)")
         try:
@@ -236,6 +243,8 @@ def main(argv: list[str] | None = None) -> None:
                    help="smart: local AI reads the transcript for complete moments (default) | fast: loudness/chat only")
     r.add_argument("--llm", default="mlx-community/Qwen3-8B-4bit", help="local model for the smart picker")
     r.add_argument("--hashtags", default="#GTA6 #shorts #gaming")
+    r.add_argument("--cookies-browser", choices=["chrome", "safari", "firefox", "brave", "edge", "arc"],
+                   help="use this browser's YouTube login (fixes 'confirm you're not a bot')")
     r.add_argument("--cleanup", action="store_true",
                    help="delete the downloaded video + audio after clips are made (clips are kept)")
     r.set_defaults(fn=cmd_run)

@@ -82,6 +82,11 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
     yt = YouTube(root / "secrets", port)
     uploads = UploadQueue(work, yt)
 
+    settings_file = root / "settings.json"
+
+    def settings() -> dict:
+        return tools.load_json(settings_file) if settings_file.exists() else {"cookies_browser": ""}
+
     def presets() -> dict:
         return tools.load_json(presets_file) if presets_file.exists() else {}
 
@@ -140,6 +145,8 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 return self._send(200, queue.list())
             if path == "/api/presets":
                 return self._send(200, presets())
+            if path == "/api/settings":
+                return self._send(200, settings())
             if path.startswith("/media/"):
                 f = self._safe(path[len("/media/"):])
                 if f:
@@ -208,7 +215,7 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
 
             if path == "/api/jobs":
                 try:
-                    args = build_args(data, presets())
+                    args = build_args(data, presets(), settings())
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
                 return self._send(200, queue.add(data, args))
@@ -292,6 +299,14 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
                 return self._send(200, {"ok": True})
+
+            if path == "/api/settings":
+                b = data.get("cookies_browser") or ""
+                if b not in ("", "chrome", "safari", "firefox", "brave", "edge", "arc"):
+                    return self._send(400, {"error": "Unknown browser."})
+                s2 = {**settings(), "cookies_browser": b}
+                tools.save_json(settings_file, s2)
+                return self._send(200, s2)
 
             if path == "/api/presets":
                 name = (data.get("name") or "").strip()

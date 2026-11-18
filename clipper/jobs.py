@@ -23,7 +23,7 @@ _DL_RE = re.compile(r"\[download\]\s+([\d.]+)%")
 _TIME_RE = re.compile(r"^\d{1,2}(:\d{1,2}){0,2}$")
 
 
-def build_args(opts: dict, presets: dict) -> list[str]:
+def build_args(opts: dict, presets: dict, settings: dict | None = None) -> list[str]:
     """Validate dashboard form input and turn it into CLI args. Raises ValueError."""
     src = (opts.get("source") or "").strip()
     if not src:
@@ -68,6 +68,9 @@ def build_args(opts: dict, presets: dict) -> list[str]:
     args += ["--picker", picker]
     if not opts.get("chat", True):
         args.append("--no-chat")
+    browser = (settings or {}).get("cookies_browser")
+    if browser in ("chrome", "safari", "firefox", "brave", "edge", "arc"):
+        args += ["--cookies-browser", browser]
     if opts.get("cleanup", True):
         args.append("--cleanup")
     tags = (opts.get("hashtags") or "").strip()
