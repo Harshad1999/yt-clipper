@@ -137,7 +137,8 @@ def cmd_run(args) -> None:
         hook = peak_text[:90].rsplit(" ", 1)[0] + "…" if len(peak_text) > 90 else peak_text
         tools.save_json(out.with_suffix(".json"), {
             **m, "at": stamp, "title": info.get("title"), "transcript": text,
-            "caption": f"{hook} {tag}".strip(),
+            "caption": f"{hook} {tag}".strip(), "hook": hook, "hashtags": tag,
+            "uploader": info.get("uploader"), "url": info.get("webpage_url") or info.get("url"),
         })
     print(f"\nDone in {(time.time() - t0) / 60:.1f} min -> {clips}")
     print("Review them in the dashboard:  uv run clipper app")

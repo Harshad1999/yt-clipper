@@ -1,0 +1,225 @@
+"""Upload queue: kept clips go up to YouTube one at a time, each scheduled into the next free slot.
+
+Uploads happen as soon as the dashboard is running and YouTube is connected. With the default
+"schedule" mode each video is uploaded as scheduled (publishAt), so YouTube itself makes it public
+later; the laptop only needs to be on while files upload.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from .youtube import NotConnected, QuotaError, YouTube
+
+DEFAULT_SETTINGS = {
+    "mode": "schedule",      # schedule | public | private
+    "interval_min": 90,      # gap between scheduled publishes
+    "daily_cap": 8,          # max publishes per day
+    "window_start": 9,       # earliest hour to publish (local time)
+    "window_end": 23,        # no publishes at or after this hour
+    "auto_queue": True,      # tapping Keep adds the clip to the queue
+    "category": "20",        # 20 Gaming, 24 Entertainment, 22 People & Blogs, 17 Sports
+    "credit": True,          # add "Credit: <channel> <link>" to description
+}
+EDITABLE = {"title", "description"}
+
+
+def next_slot(taken: list[float], s: dict, now: float | None = None) -> float:
+    """Next publish time (epoch) after `taken`, respecting interval, window and daily cap."""
+    now = now or time.time()
+    start_h, end_h = int(s["window_start"]), int(s["window_end"])
+    interval = timedelta(minutes=max(5, int(s["interval_min"])))
+    cand = datetime.fromtimestamp(now) + timedelta(minutes=20)  # YouTube needs publishAt in the future
+    if taken:
+        cand = max(cand, datetime.fromtimestamp(max(taken)) + interval)
+    per_day: dict = {}
+    for t in taken:
+        d = datetime.fromtimestamp(t).date()
+        per_day[d] = per_day.get(d, 0) + 1
+    for _ in range(400):
+        day_start = cand.replace(hour=start_h, minute=0, second=0, microsecond=0)
+        if cand < day_start:
+            cand = day_start
+        if cand.hour >= end_h or per_day.get(cand.date(), 0) >= int(s["daily_cap"]):
+            cand = (cand + timedelta(days=1)).replace(hour=start_h, minute=0, second=0, microsecond=0)
+            continue
+        return cand.timestamp()
+    return cand.timestamp()
+
+
+class UploadQueue:
+    def __init__(self, work: Path, yt: YouTube):
+        self.work = work
+        self.yt = yt
+        self.file = work / "uploads.json"
+        self.settings_file = work / "upload_settings.json"
+        self.lock = threading.Lock()
+        self.items: list[dict] = json.loads(self.file.read_text()) if self.file.exists() else []
+        self.settings = dict(DEFAULT_SETTINGS)
+        if self.settings_file.exists():
+            self.settings.update(json.loads(self.settings_file.read_text()))
+        self.paused_until = 0.0
+        self.pause_reason = ""
+        for it in self.items:
+            if it["status"] == "uploading":
+                it["status"], it["progress"] = "waiting", 0
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _save(self) -> None:
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.items, ensure_ascii=False, indent=1))
+        tmp.replace(self.file)
+
+    # ---------------- public API ----------------
+    def state(self) -> dict:
+        with self.lock:
+            return {"settings": self.settings, "items": list(reversed(self.items)),
+                    "paused_until": self.paused_until if self.paused_until > time.time() else 0,
+                    "pause_reason": self.pause_reason if self.paused_until > time.time() else ""}
+
+    def by_clip(self) -> dict:
+        with self.lock:
+            return {it["clip"]: {"status": it["status"], "video_id": it.get("video_id")} for it in self.items}
+
+    def update_settings(self, data: dict) -> dict:
+        s = dict(self.settings)
+        if data.get("mode") in ("schedule", "public", "private"):
+            s["mode"] = data["mode"]
+        for k, lo, hi in (("interval_min", 5, 1440), ("daily_cap", 1, 100), ("window_start", 0, 23), ("window_end", 1, 24)):
+            if k in data:
+                try:
+                    s[k] = max(lo, min(hi, int(data[k])))
+                except (TypeError, ValueError):
+                    raise ValueError(f"{k} must be a number") from None
+        if s["window_end"] <= s["window_start"]:
+            raise ValueError("The posting window must end after it starts.")
+        for k in ("auto_queue", "credit"):
+            if k in data:
+                s[k] = bool(data[k])
+        if str(data.get("category", s["category"])) in ("20", "24", "22", "17", "23", "10"):
+            s["category"] = str(data.get("category", s["category"]))
+        with self.lock:
+            self.settings = s
+            self.settings_file.write_text(json.dumps(s, indent=1))
+        return s
+
+    def add(self, clip_rel: str) -> dict:
+        clip = self.work / clip_rel
+        meta_file = clip.with_suffix(".json")
+        meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
+        hook = (meta.get("hook") or meta.get("caption") or clip.stem).split(" #")[0].strip()
+        hashtags = [w for w in (meta.get("hashtags") or "#shorts").split() if w.startswith("#")]
+        title = hook if len(hook) <= 88 else hook[:87].rsplit(" ", 1)[0] + "…"
+        if "#shorts" not in title.lower():
+            title = f"{title} #shorts"
+        desc = f"{hook}\n\n{' '.join(hashtags)}".strip()
+        if self.settings["credit"] and (meta.get("uploader") or meta.get("url")):
+            desc += f"\n\nCredit: {meta.get('uploader') or ''} {meta.get('url') or ''}".rstrip()
+        item = {
+            "id": uuid.uuid4().hex[:8], "clip": clip_rel, "title": title, "description": desc,
+            "tags": [h.lstrip("#") for h in hashtags][:15], "status": "waiting", "progress": 0,
+            "publish_at": None, "video_id": None, "error": "", "created": time.time(),
+        }
+        with self.lock:
+            if any(it["clip"] == clip_rel and it["status"] != "failed" for it in self.items):
+                raise ValueError("This clip is already in the upload queue.")
+            self.items = [it for it in self.items if it["clip"] != clip_rel]  # drop old failed attempts
+            self.items.append(item)
+            self._save()
+        return item
+
+    def clip_moved(self, old_rel: str, new_rel: str | None) -> None:
+        """Keep the queue in sync when a clip is moved between to-review/kept/rejected."""
+        with self.lock:
+            for it in list(self.items):
+                if it["clip"] != old_rel:
+                    continue
+                if it["status"] in ("waiting", "failed"):
+                    self.items.remove(it)
+                elif new_rel:
+                    it["clip"] = new_rel
+            self._save()
+
+    def edit(self, item_id: str, data: dict) -> None:
+        with self.lock:
+            it = next((i for i in self.items if i["id"] == item_id), None)
+            if not it:
+                raise ValueError("Not found.")
+            if data.get("remove"):
+                if it["status"] == "uploading":
+                    raise ValueError("It's uploading right now; try again in a moment.")
+                self.items.remove(it)
+            elif data.get("retry"):
+                it["status"], it["error"], it["progress"] = "waiting", "", 0
+                self.paused_until = 0
+            else:
+                if it["status"] not in ("waiting", "failed"):
+                    raise ValueError("Already uploaded; edit it in YouTube Studio.")
+                for k in EDITABLE & data.keys():
+                    v = str(data[k]).strip()
+                    if k == "title" and not v:
+                        raise ValueError("Title can't be empty.")
+                    it[k] = v[:100] if k == "title" else v[:4900]
+            self._save()
+
+    # ---------------- worker ----------------
+    def _next(self) -> dict | None:
+        with self.lock:
+            return next((i for i in self.items if i["status"] == "waiting"), None)
+
+    def _worker(self) -> None:
+        while True:
+            time.sleep(3)
+            if self.paused_until > time.time() or not self.yt.connected():
+                continue
+            it = self._next()
+            if not it:
+                continue
+            path = self.work / it["clip"]
+            if not path.exists():
+                with self.lock:
+                    it["status"], it["error"] = "failed", "Clip file is missing."
+                    self._save()
+                continue
+            with self.lock:
+                s = dict(self.settings)
+                publish_at = None
+                if s["mode"] == "schedule":
+                    taken = [i["publish_at"] for i in self.items
+                             if i["publish_at"] and i["status"] in ("scheduled", "published", "uploading")]
+                    publish_at = next_slot(taken, s)
+                it["status"], it["progress"], it["error"], it["publish_at"] = "uploading", 0, "", publish_at
+                self._save()
+
+            def prog(p, it=it):
+                it["progress"] = round(p, 3)
+
+            try:
+                vid = self.yt.upload(path, it["title"], it["description"], it["tags"], s["category"],
+                                     "private" if s["mode"] == "private" else "public", publish_at, prog)
+            except QuotaError as e:
+                with self.lock:
+                    it["status"], it["publish_at"], it["error"] = "waiting", None, str(e)
+                    self.paused_until = time.time() + 6 * 3600
+                    self.pause_reason = f"{e} Uploads paused for 6 hours."
+                    self._save()
+                continue
+            except NotConnected as e:
+                with self.lock:
+                    it["status"], it["publish_at"], it["error"] = "waiting", None, str(e)
+                    self._save()
+                continue
+            except Exception as e:  # noqa: BLE001
+                with self.lock:
+                    it["status"], it["publish_at"], it["error"] = "failed", None, str(e)[:300]
+                    self._save()
+                continue
+            with self.lock:
+                it["video_id"], it["progress"] = vid, 1
+                it["status"] = "scheduled" if publish_at else ("private" if s["mode"] == "private" else "published")
+                it["uploaded"] = time.time()
+                self._save()

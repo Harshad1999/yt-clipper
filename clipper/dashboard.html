@@ -71,6 +71,30 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .acts button,.acts a{border:0;border-radius:8px;padding:8px;font-weight:650;cursor:pointer;color:#fff;font-size:12.5px;text-align:center;text-decoration:none}
 .k{background:var(--keep)} .r{background:var(--rej)} .n{background:#3a3f4d} .c{background:#3a3f4d}
+.yt-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.yt-head h2{margin:0}
+.chan{display:flex;align-items:center;gap:10px;font-weight:600}
+.chan img{width:28px;height:28px;border-radius:50%}
+.steps{margin:0 0 14px;padding-left:20px;color:#c9cdd8;font-size:13px}
+.steps li{margin:4px 0}.steps a{color:var(--accent)}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px}
+.toggles{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+.toggles .check{margin:0}
+.uq{display:flex;flex-direction:column;gap:8px}
+.ui{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+@media (max-width:700px){.ui{grid-template-columns:1fr}}
+.ui input{background:transparent;border:1px solid transparent;padding:5px 7px;border-radius:7px;width:100%}
+.ui input:hover:not(:disabled),.ui input:focus{border-color:var(--line);background:var(--panel)}
+.ui input:disabled{opacity:1;color:var(--text)}
+.ui .when{color:var(--muted);font-size:12px;padding-left:8px}
+.ui .when.err{color:#ff8a8d}
+.ui .bar{margin:6px 8px 0}
+.b-waiting{background:#2a2e37;color:var(--muted)} .b-uploading{background:rgba(76,141,255,.15);color:var(--run)}
+.b-scheduled{background:rgba(255,212,0,.13);color:var(--accent)} .b-published{background:rgba(47,191,113,.15);color:var(--keep)}
+.b-private{background:#2a2e37;color:#c9cdd8}
+.pause{background:rgba(229,72,77,.12);color:#ff8a8d;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
+.up-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px}
+.acts .y{background:#c4302b}
 </style>
 </head>
 <body>
@@ -136,6 +160,46 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
       <div class="jobs" id="jobs"></div>
     </section>
   </div>
+
+  <section class="card" id="youtube">
+    <div class="yt-head"><h2>YouTube</h2><div id="ytChan"></div></div>
+    <div id="ytSetup" hidden>
+      <p class="hint" style="margin-top:0">One-time setup, about 15 minutes and free (no card needed; skip any “free trial” prompt).</p>
+      <ol class="steps">
+        <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud → New project</a>, name it <b>Clipper</b>, create.</li>
+        <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> → <b>Enable</b>.</li>
+        <li><a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> → Get started: app name <b>Clipper</b>, your email, audience <b>External</b>.</li>
+        <li><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a> → <b>Test users</b> → add the Gmail that owns your YouTube channel.</li>
+        <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a> → Create client → type <b>Desktop app</b> → Create → <b>Download JSON</b>.</li>
+        <li>Choose that downloaded file here:</li>
+      </ol>
+      <input type="file" id="ytFile" accept=".json,application/json">
+    </div>
+    <div id="ytConnect" hidden>
+      <p class="hint" style="margin-top:0">Google will say the app isn’t verified. That’s expected for your own app: click <b>Continue</b>.</p>
+      <a class="btn primary" style="display:block;text-align:center;text-decoration:none" href="/oauth/start">Connect YouTube</a>
+    </div>
+    <div id="ytMain" hidden>
+      <div class="settings">
+        <div><label for="sMode">When to publish</label><select id="sMode">
+          <option value="schedule">Spread across the day</option><option value="public">Public right away</option><option value="private">Upload as private</option></select></div>
+        <div><label for="sInt">Gap (minutes)</label><input type="number" id="sInt" min="5" max="1440"></div>
+        <div><label for="sCap">Max per day</label><input type="number" id="sCap" min="1" max="100"></div>
+        <div><label for="sStart">Earliest hour</label><input type="number" id="sStart" min="0" max="23"></div>
+        <div><label for="sEnd">Stop at hour</label><input type="number" id="sEnd" min="1" max="24"></div>
+        <div><label for="sCat">Category</label><select id="sCat">
+          <option value="20">Gaming</option><option value="24">Entertainment</option><option value="22">People &amp; Blogs</option>
+          <option value="17">Sports</option><option value="23">Comedy</option><option value="10">Music</option></select></div>
+      </div>
+      <div class="toggles">
+        <label class="check"><input type="checkbox" id="sAuto"> Upload automatically when I tap Keep</label>
+        <label class="check"><input type="checkbox" id="sCredit"> Credit the original channel in the description</label>
+      </div>
+      <div id="ytPause"></div>
+      <div class="uq" id="ytQueue"></div>
+    </div>
+    <div class="err" id="ytErr"></div>
+  </section>
 
   <section class="card">
     <div class="clips-head">
@@ -259,15 +323,20 @@ function renderClips(){
     const moves = {new:[['kept','Keep','k'],['rejected','Reject','r']], kept:[['new','Undo','n'],['rejected','Reject','r']], rejected:[['new','Undo','n'],['kept','Keep','k']]}[tab];
     el.innerHTML = `<video controls preload="metadata" src="${src}#t=0.5"></video>
       <div class="body">
-        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${esc(c.at)}</span></div>
+        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${c.upload ? `<span class="up-badge b-${c.upload.status}">${UPLABEL[c.upload.status] || c.upload.status}</span>` : esc(c.at)}</span></div>
         <div class="caption">${esc(c.caption)}</div>
         <div class="acts">
           ${moves.map(([to,label,cls]) => `<button class="${cls}" data-to="${to}">${label}</button>`).join('')}
           <button class="c" data-copy>Copy caption</button>
           <a class="c" href="${src}?dl=1" download>Download</a>
+          ${tab === 'kept' && yt.connected && (!c.upload || c.upload.status === 'failed') ? '<button class="y" data-up style="grid-column:1/-1">Upload to YouTube</button>' : ''}
         </div>
       </div>`;
-    el.querySelectorAll('[data-to]').forEach(b => b.onclick = async () => { await api('/api/move', {path:c.path, to:b.dataset.to}); loadClips(); });
+    el.querySelectorAll('[data-to]').forEach(b => b.onclick = async () => { await api('/api/move', {path:c.path, to:b.dataset.to}); loadClips(); loadYT(); });
+    el.querySelector('[data-up]')?.addEventListener('click', async e => {
+      e.target.disabled = true;
+      try { await api('/api/youtube/queue', {clip: c.path}); loadClips(); loadYT(); } catch (x) { e.target.textContent = x.message; }
+    });
     el.querySelector('[data-copy]').onclick = e => { navigator.clipboard.writeText(c.caption); e.target.textContent = 'Copied ✓'; setTimeout(() => e.target.textContent = 'Copy caption', 1500); };
     grid.appendChild(el);
   }
@@ -277,9 +346,69 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); tab = b.dataset.s; renderClips();
 });
 
+// ---------- youtube ----------
+let yt = {connected:false}, settingsLoaded = false;
+const UPLABEL = {waiting:'Upload queued', uploading:'Uploading', scheduled:'Scheduled', published:'On YouTube', private:'Private on YouTube', failed:'Upload failed'};
+const fmtWhen = t => new Date(t*1000).toLocaleString([], {weekday:'short', hour:'2-digit', minute:'2-digit'});
+async function loadYT(){
+  const wasConnected = yt.connected;
+  try { yt = await api('/api/youtube'); } catch { return; }
+  if (wasConnected !== yt.connected) renderClips();
+  $('ytSetup').hidden = yt.configured; $('ytConnect').hidden = !yt.configured || yt.connected; $('ytMain').hidden = !yt.connected;
+  $('ytErr').textContent = yt.error || '';
+  $('ytChan').innerHTML = yt.connected && yt.channel
+    ? `<div class="chan">${yt.channel.thumb ? `<img src="${esc(yt.channel.thumb)}" alt="">` : ''}${esc(yt.channel.title)}<button class="btn sm" id="ytOut">Disconnect</button></div>`
+    : `<span class="chip">${yt.configured ? 'Not connected' : 'Not set up'}</span>`;
+  $('ytOut')?.addEventListener('click', async () => { if (confirm('Disconnect YouTube?')) { await api('/api/youtube/disconnect', {}); loadYT(); } });
+  if (!yt.connected) return;
+  if (!settingsLoaded) {
+    const st = yt.settings; settingsLoaded = true;
+    $('sMode').value = st.mode; $('sInt').value = st.interval_min; $('sCap').value = st.daily_cap;
+    $('sStart').value = st.window_start; $('sEnd').value = st.window_end; $('sCat').value = st.category;
+    $('sAuto').checked = st.auto_queue; $('sCredit').checked = st.credit;
+  }
+  $('ytPause').innerHTML = yt.paused_until ? `<div class="pause">${esc(yt.pause_reason)} Resumes ${fmtWhen(yt.paused_until)}.</div>` : '';
+  const box = $('ytQueue');
+  if (box.contains(document.activeElement)) return; // don't clobber a title being edited
+  if (!yt.items.length) { box.innerHTML = '<div class="empty">Tap <b>Keep</b> on a clip and it will be uploaded here.</div>'; return; }
+  box.innerHTML = yt.items.map(it => {
+    const editable = it.status === 'waiting' || it.status === 'failed';
+    const when = it.status === 'failed' ? `<span class="when err">${esc(it.error)}</span>`
+      : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}</span>`
+      : it.status === 'waiting' ? `<span class="when${it.error ? ' err' : ''}">${esc(it.error) || 'Uploads in a moment'}</span>`
+      : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
+      : `<span class="when">Uploaded ${it.uploaded ? fmtWhen(it.uploaded) : ''}</span>`;
+    const link = it.video_id ? `<a class="btn sm" href="https://youtube.com/shorts/${esc(it.video_id)}" target="_blank" rel="noopener">Open</a>` : '';
+    const acts = `${link}${it.status === 'failed' ? `<button class="btn sm" data-retry="${it.id}">Retry</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
+    return `<div class="ui"><span class="badge b-${it.status}">${UPLABEL[it.status].replace('Upload ','')}</span>
+      <div><input data-title="${it.id}" value="${esc(it.title)}" maxlength="100" ${editable ? '' : 'disabled'} title="${editable ? 'Click to edit the title' : ''}">${when}</div>
+      <div class="job-actions" style="margin:0">${acts}</div></div>`;
+  }).join('');
+  box.querySelectorAll('[data-title]').forEach(i => i.onchange = async () => {
+    try { await api(`/api/youtube/item/${i.dataset.title}`, {title: i.value}); } catch (x) { $('ytErr').textContent = x.message; }
+  });
+  box.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.retry}`, {retry:true}).then(loadYT));
+  box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.rm}`, {remove:true}).then(() => { loadYT(); loadClips(); }));
+}
+$('ytFile').onchange = async () => {
+  const f = $('ytFile').files[0]; if (!f) return;
+  try { await api('/api/youtube/client', JSON.parse(await f.text())); $('ytErr').textContent = ''; }
+  catch (x) { $('ytErr').textContent = x instanceof SyntaxError ? 'That file isn’t valid JSON.' : x.message; }
+  $('ytFile').value = ''; loadYT();
+};
+['sMode','sInt','sCap','sStart','sEnd','sCat','sAuto','sCredit'].forEach(id => $(id).onchange = async () => {
+  try {
+    await api('/api/youtube/settings', {mode:$('sMode').value, interval_min:$('sInt').value, daily_cap:$('sCap').value,
+      window_start:$('sStart').value, window_end:$('sEnd').value, category:$('sCat').value, auto_queue:$('sAuto').checked, credit:$('sCredit').checked});
+    $('ytErr').textContent = '';
+  } catch (x) { $('ytErr').textContent = x.message; }
+});
+
 // ---------- boot ----------
 api('/api/presets').then(p => { presets = p; renderPresets(); });
 loadJobs(); setInterval(loadJobs, 1500);
+loadYT(); setInterval(loadYT, 3000);
+if (location.hash === '#youtube') setTimeout(() => $('youtube').scrollIntoView({behavior:'smooth'}), 300);
 </script>
 </body>
 </html>

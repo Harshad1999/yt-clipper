@@ -12,12 +12,14 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import tools
 from .jobs import JobQueue, build_args
+from .uploads import UploadQueue
+from .youtube import YouTube
 
 PAGE_FILE = Path(__file__).with_name("dashboard.html")
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
-def _clips(work: Path) -> list[dict]:
+def _clips(work: Path, uploads: dict) -> list[dict]:
     out = []
     for mp4 in work.glob("*/clips/**/*.mp4"):
         rel = mp4.relative_to(work)
@@ -36,6 +38,7 @@ def _clips(work: Path) -> list[dict]:
             "score": meta.get("score", 0),
             "caption": meta.get("caption", ""),
             "mtime": mp4.stat().st_mtime,
+            "upload": uploads.get(str(rel)),
         })
     out.sort(key=lambda c: (-c["mtime"] // 60, -(c["score"] or 0)))
     return out
@@ -45,6 +48,8 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
     work = work.resolve()
     work.mkdir(exist_ok=True)
     queue = JobQueue(root, work / "jobs.json")
+    yt = YouTube(root / "secrets", port)
+    uploads = UploadQueue(work, yt)
 
     def presets() -> dict:
         return tools.load_json(presets_file) if presets_file.exists() else {}
@@ -83,10 +88,21 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
         def do_GET(self):
             u = urlparse(self.path)
             path = u.path
+            q = parse_qs(u.query)
+            if path == "/" and ("code" in q or "error" in q):
+                return self._oauth_callback(q)
             if path == "/":
                 return self._send(200, PAGE_FILE.read_bytes(), "text/html; charset=utf-8")
+            if path == "/oauth/start":
+                try:
+                    return self._redirect(yt.auth_url())
+                except Exception as e:  # noqa: BLE001
+                    yt.last_error = str(e)
+                    return self._redirect("/#youtube")
+            if path == "/api/youtube":
+                return self._send(200, {**yt.status(), **uploads.state()})
             if path == "/api/clips":
-                return self._send(200, _clips(work))
+                return self._send(200, _clips(work, uploads.by_clip()))
             if path == "/api/jobs":
                 return self._send(200, queue.list())
             if path == "/api/presets":
@@ -96,6 +112,22 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 if f:
                     return self._stream(f, download="dl" in parse_qs(u.query))
             self._send(404, {"error": "not found"})
+
+        def _redirect(self, url: str):
+            self.send_response(302)
+            self.send_header("Location", url)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def _oauth_callback(self, q: dict):
+            if "error" in q:
+                yt.last_error = f"Google sign-in was cancelled ({q['error'][0]})."
+            else:
+                try:
+                    yt.finish(q.get("state", [""])[0], q["code"][0])
+                except Exception as e:  # noqa: BLE001
+                    yt.last_error = f"Couldn't connect: {str(e)[:200]}"
+            return self._redirect("/#youtube")
 
         def _stream(self, f: Path, download: bool = False):
             size = f.stat().st_size
@@ -167,6 +199,45 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 for sib in (f, f.with_suffix(".json")):
                     if sib.exists():
                         shutil.move(str(sib), str(dest / sib.name))
+                old_rel, new_rel = str(f.relative_to(work)), str((dest / f.name).relative_to(work))
+                uploads.clip_moved(old_rel, new_rel)
+                queued = False
+                if to == "kept" and uploads.settings["auto_queue"]:
+                    try:
+                        uploads.add(new_rel)
+                        queued = True
+                    except ValueError:
+                        pass
+                return self._send(200, {"ok": True, "queued": queued})
+
+            if path == "/api/youtube/client":
+                try:
+                    yt.save_client(data)
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, yt.status())
+            if path == "/api/youtube/disconnect":
+                yt.disconnect()
+                return self._send(200, yt.status())
+            if path == "/api/youtube/settings":
+                try:
+                    return self._send(200, uploads.update_settings(data))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path == "/api/youtube/queue":
+                f = self._safe(data.get("clip", ""))
+                if not f or f.suffix != ".mp4":
+                    return self._send(400, {"error": "Clip not found."})
+                try:
+                    return self._send(200, uploads.add(str(f.relative_to(work))))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            m = re.fullmatch(r"/api/youtube/item/([0-9a-f]{8})", path)
+            if m:
+                try:
+                    uploads.edit(m.group(1), data)
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
                 return self._send(200, {"ok": True})
 
             if path == "/api/presets":

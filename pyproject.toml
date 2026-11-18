@@ -8,6 +8,9 @@ dependencies = [
     "mlx-whisper>=0.4.2",
     "chat-downloader>=0.2.8",
     "numpy>=1.26",
+    "google-api-python-client>=2.202.0",
+    "google-auth-oauthlib>=1.5.0",
+    "google-auth-httplib2>=0.4.4",
 ]
 
 [project.scripts]

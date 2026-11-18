@@ -34,6 +34,18 @@ watch progress under **Jobs**, then keep/reject/download clips below. Keep the
 Terminal window open while you use it. You can queue several links; they run one
 after another.
 
+## YouTube auto-upload
+
+In the dashboard's **YouTube** card, follow the one-time setup (free Google Cloud
+project + YouTube Data API + a "Desktop app" OAuth client), choose the downloaded
+JSON file, then click **Connect YouTube**.
+
+After that, tapping **Keep** on a clip queues it. Each clip uploads right away and is
+scheduled with YouTube (gap, max per day, posting hours are in the card), so YouTube
+publishes it later even if the laptop is off. Titles can be edited while queued.
+Credentials live in `secrets/` (git-ignored). While the Google app is in "testing"
+mode, you may need to reconnect about once a week.
+
 ## Command line
 
 ```bash
