@@ -243,8 +243,13 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     return self._send(400, {"error": str(e)})
                 return self._send(200, queue.add(data, args))
 
-            m = re.fullmatch(r"/api/jobs/([0-9a-f]{8})/(cancel|remove)", path)
+            m = re.fullmatch(r"/api/jobs/([0-9a-f]{8})/(cancel|remove|retry)", path)
             if m:
+                if m.group(2) == "retry":
+                    job = queue.retry(m.group(1), settings().get("cookies_browser"))
+                    if not job:
+                        return self._send(400, {"error": "Only failed or cancelled jobs can be retried."})
+                    return self._send(200, job)
                 if m.group(2) == "cancel":
                     queue.cancel(m.group(1))
                 else:

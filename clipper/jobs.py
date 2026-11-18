@@ -146,6 +146,26 @@ class JobQueue:
                 pass
         return True
 
+    def retry(self, job_id: str, browser: str | None) -> dict | None:
+        """Queue a fresh copy of a failed/cancelled job, using the current browser-login setting."""
+        with self.lock:
+            old = next((j for j in self.jobs if j["id"] == job_id), None)
+            if not old or old["status"] not in ("failed", "cancelled"):
+                return None
+            args, skip = [], False
+            for a in old["args"]:
+                if skip:
+                    skip = False
+                    continue
+                if a == "--cookies-browser":
+                    skip = True
+                    continue
+                args.append(a)
+            if browser in ("chrome", "safari", "firefox", "brave", "edge", "arc"):
+                args += ["--cookies-browser", browser]
+            self.jobs.remove(old)
+        return self.add({"source": old["source"]}, args)
+
     def busy(self) -> bool:
         with self.lock:
             return any(j["status"] == "running" for j in self.jobs)

@@ -333,7 +333,7 @@ async function loadJobs(){
               : esc(j.detail || '') + (j.finished ? ' · ' + ago(j.finished) : '');
     const acts = (j.status === 'running' || j.status === 'queued')
       ? `<button class="btn sm" data-cancel="${j.id}">Cancel</button>`
-      : `<button class="btn sm" data-remove="${j.id}">Remove</button>`;
+      : `${j.status === 'failed' || j.status === 'cancelled' ? `<button class="btn sm" data-retry-job="${j.id}">Try again</button>` : ''}<button class="btn sm" data-remove="${j.id}">Remove</button>`;
     return `<div class="job ${j.status} ${openJobs.has(j.id) ? 'open' : ''}">
       <div class="job-top"><div><div class="job-title">${esc(j.label)}</div><div class="job-sub">${sub}</div></div>
       <span class="badge b-${j.status}">${j.status}${j.status === 'running' ? ' ' + pct + '%' : ''}</span></div>
@@ -344,6 +344,7 @@ async function loadJobs(){
   box.querySelectorAll('.log').forEach(l => { l.scrollTop = scroll[l.dataset.id] ?? l.scrollHeight; });
   box.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => api(`/api/jobs/${b.dataset.cancel}/cancel`, {}).then(loadJobs));
   box.querySelectorAll('[data-remove]').forEach(b => b.onclick = () => api(`/api/jobs/${b.dataset.remove}/remove`, {}).then(loadJobs));
+  box.querySelectorAll('[data-retry-job]').forEach(b => b.onclick = () => api(`/api/jobs/${b.dataset.retryJob}/retry`, {}).then(loadJobs).catch(x => alert(x.message)));
   box.querySelectorAll('[data-log]').forEach(b => b.onclick = () => {
     const id = b.dataset.log; openJobs.has(id) ? openJobs.delete(id) : openJobs.add(id); loadJobs();
   });
