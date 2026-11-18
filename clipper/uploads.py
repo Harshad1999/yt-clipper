@@ -7,6 +7,7 @@ later; the laptop only needs to be on while files upload.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -111,7 +112,11 @@ class UploadQueue:
         clip = self.work / clip_rel
         meta_file = clip.with_suffix(".json")
         meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
-        hook = (meta.get("hook") or meta.get("caption") or clip.stem).split(" #")[0].strip()
+        hook = (meta.get("hook") or meta.get("caption") or "").split(" #")[0].strip()
+        if not hook or re.fullmatch(r"\d+_[\d-]+", hook):  # never use a file name as a title
+            words = (meta.get("transcript") or "").split()
+            hook = " ".join(words[:10]) + ("…" if len(words) > 10 else "")
+        hook = hook or (meta.get("title") or "Clip")
         hashtags = [w for w in (meta.get("hashtags") or "#shorts").split() if w.startswith("#")]
         title = hook if len(hook) <= 88 else hook[:87].rsplit(" ", 1)[0] + "…"
         if "#shorts" not in title.lower():

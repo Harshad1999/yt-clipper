@@ -141,11 +141,13 @@ def cmd_run(args) -> None:
         ass = clips / f"{name}.ass"
         captions.build_ass(words, m["start"], m["end"], render.caption_y(layout), ass)
         out = clips / f"{name}.mp4"
+        part = clips / f"{name}.mp4.part"  # invisible to the dashboard until fully written
         print(f"  {i:2d}/{len(moments)}  {stamp}  {m['end'] - m['start']:.0f}s  score {m['score']}")
         try:
-            render.render(video, m["start"], m["end"], ass, out, layout, cam)
+            render.render(video, m["start"], m["end"], ass, part, layout, cam)
         except RuntimeError as e:
             print(f"     render failed: {str(e)[-300:]}")
+            part.unlink(missing_ok=True)
             continue
         finally:
             ass.unlink(missing_ok=True)
@@ -159,6 +161,7 @@ def cmd_run(args) -> None:
             "caption": f"{hook} {tag}".strip(), "hook": hook, "hashtags": tag,
             "uploader": info.get("uploader"), "url": info.get("webpage_url") or info.get("url"),
         })
+        part.replace(out)  # metadata first, then the video appears
     if args.cleanup:
         freed = free_space(d)
         print(f"  deleted the downloaded video and audio ({freed / 1e9:.2f} GB freed; clips kept)")

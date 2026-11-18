@@ -65,7 +65,7 @@ def render(source: Path, start: float, end: float, ass: Path, out: Path,
         "-filter_complex", _filter(layout, cam, ass),
         "-map", "[v]", "-map", "0:a:0?",
         *enc, "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
-        "-movflags", "+faststart", str(out),
+        "-movflags", "+faststart", "-f", "mp4", str(out),
     ]
     tools.run(cmd)
 

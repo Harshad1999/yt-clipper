@@ -31,6 +31,7 @@ Be a strict judge. Score 1-10 for how likely the Short goes viral: most ordinary
 Reply with ONLY a JSON array, no other text. Each item:
 {{"start": <first line id>, "end": <last line id>, "title": "<catchy hook title, max 60 characters>", "why": "<max 12 words, in English>", "score": <1-10>}}
 Title language: if the speaker talks Hindi/Hinglish or Marathi, write the title in that language using ENGLISH letters (e.g. Hindi: "Bhai ne seedha goli chala di 😂", Marathi: "Bhau ne direct goli maarli 😂"), never Devanagari. Otherwise use the speaker's language.
+Emojis are optional: use at most one, and only if it matches the mood (😂 only for something actually funny, never for serious, sad or motivational moments).
 At most 3 items. Reply [] if nothing is good enough."""
 
 
