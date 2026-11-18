@@ -140,14 +140,14 @@ def cmd_run(args) -> None:
             "caption": f"{hook} {tag}".strip(),
         })
     print(f"\nDone in {(time.time() - t0) / 60:.1f} min -> {clips}")
-    print("Review them with:  uv run clipper review")
+    print("Review them in the dashboard:  uv run clipper app")
 
 
-def cmd_review(args) -> None:
-    from .review import serve
+def cmd_app(args) -> None:
+    from .app import serve
 
-    WORK.mkdir(exist_ok=True)
-    serve(WORK, args.port, not args.no_browser)
+    tools.check_ffmpeg_has_subtitles()
+    serve(ROOT, WORK, PRESETS, args.port, not args.no_browser)
 
 
 def cmd_frame(args) -> None:
@@ -207,10 +207,12 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--hashtags", default="#GTA6 #shorts #gaming")
     r.set_defaults(fn=cmd_run)
 
-    v = sub.add_parser("review", help="open the keep/reject review page")
-    v.add_argument("--port", type=int, default=8765)
-    v.add_argument("--no-browser", action="store_true")
-    v.set_defaults(fn=cmd_review)
+    for name, help_ in (("app", "open the dashboard (make, track and review clips)"),
+                        ("review", "same as: app")):
+        v = sub.add_parser(name, help=help_)
+        v.add_argument("--port", type=int, default=8765)
+        v.add_argument("--no-browser", action="store_true")
+        v.set_defaults(fn=cmd_app)
 
     f = sub.add_parser("frame", help="save a still frame to measure the facecam position")
     f.add_argument("source", help="local video or work/ folder name")

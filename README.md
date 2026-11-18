@@ -22,7 +22,19 @@ cd yt-clipper && uv sync
 
 The first run downloads the Whisper model (~1.6 GB).
 
-## Make clips
+## Dashboard (easiest)
+
+```bash
+cd ~/Desktop/projects/yt-clipper
+uv run clipper app
+```
+
+Opens http://127.0.0.1:8765 in your browser. Paste a link, click **Make clips**,
+watch progress under **Jobs**, then keep/reject/download clips below. Keep the
+Terminal window open while you use it. You can queue several links; they run one
+after another.
+
+## Command line
 
 ```bash
 # a VOD (YouTube or Twitch). For long streams, do a 1-2 hour section at a time.
@@ -31,8 +43,8 @@ uv run clipper run "https://www.twitch.tv/videos/123456789" --start 1:00:00 --en
 # a local file
 uv run clipper run ~/Downloads/stream.mp4
 
-# then review: keep / reject, copy caption
-uv run clipper review
+# then review in the dashboard
+uv run clipper app
 ```
 
 Clips land in `work/<video>/clips/`. Kept ones move to `clips/kept/`.
