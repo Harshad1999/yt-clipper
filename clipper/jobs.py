@@ -89,6 +89,29 @@ def _label(src: str) -> str:
     return src if src.startswith(("http://", "https://")) else Path(src).expanduser().name
 
 
+def build_story_args(opts: dict) -> list[str]:
+    topic = (opts.get("topic") or "").strip()
+    if len(topic) < 3:
+        raise ValueError("Describe the story idea (a few words at least).")
+    style = opts.get("style") or "cartoon"
+    lang = opts.get("language") or "en"
+    voice = opts.get("voice") or "female"
+    quality = opts.get("quality") or "fast"
+    try:
+        length = int(opts.get("length") or 45)
+    except ValueError:
+        length = 45
+    if style not in ("cartoon", "anime", "storybook") or lang not in ("en", "hi", "mr") \
+            or voice not in ("female", "male") or quality not in ("fast", "best") or length not in (30, 45, 60):
+        raise ValueError("Invalid story options.")
+    args = ["story", topic[:400], "--style", style, "--language", lang, "--length", str(length),
+            "--voice", voice, "--quality", quality, "--id", uuid.uuid4().hex[:8]]
+    tags = (opts.get("hashtags") or "").strip()
+    if tags:
+        args += ["--hashtags", tags[:200]]
+    return args
+
+
 class JobQueue:
     def __init__(self, root: Path, store: Path):
         self.root = root
@@ -199,8 +222,11 @@ class JobQueue:
         m = _STAGE_RE.match(line)
         if m:
             job["stage"] = int(m.group(1))
-            job["stage_name"] = STAGES[job["stage"]]
+            rest = line.split("]", 1)[1].strip()
+            job["stage_name"] = (rest[:1].upper() + rest[1:]) if rest else STAGES[job["stage"]]
             job["detail"] = ""
+        elif (m := re.match(r"^\s+scene (\d+)/(\d+)", line)):
+            job["detail"] = f"clip {m.group(1)} of {m.group(2)}".replace("clip", "scene")
         elif (m := _DL_RE.search(line)) and job["stage"] == 1:
             job["detail"] = f"{float(m.group(1)):.0f}%"
         elif (m := _RENDER_RE.match(line)) and job["stage"] == 5:
@@ -218,7 +244,7 @@ class JobQueue:
         elif job["detail"].startswith("AI reading part "):
             a, b = re.findall(r"\d+", job["detail"])[:2]
             frac = (int(a) - 1) / int(b)
-        elif job["detail"].startswith("clip "):
+        elif job["detail"].startswith(("clip ", "scene ")):
             a, b = re.findall(r"\d+", job["detail"])[:2]
             frac = int(a) / int(b)
         job["progress"] = round(min(1.0, base + frac / 5), 3)

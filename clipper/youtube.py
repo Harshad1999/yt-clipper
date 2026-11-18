@@ -129,11 +129,13 @@ class YouTube:
 
     # ---------------- upload ----------------
     def upload(self, path: Path, title: str, description: str, tags: list[str], category: str,
-               privacy: str, publish_at: float | None, on_progress=None) -> str:
+               privacy: str, publish_at: float | None, on_progress=None, synthetic: bool = False) -> str:
         from googleapiclient.errors import HttpError
         from googleapiclient.http import MediaFileUpload
 
         status = {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True}
+        if synthetic:
+            status["containsSyntheticMedia"] = True  # YouTube's "altered or synthetic content" disclosure
         if publish_at:
             status["privacyStatus"] = "private"  # required by YouTube for scheduled videos
             status["publishAt"] = datetime.fromtimestamp(publish_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")

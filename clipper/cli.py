@@ -197,6 +197,23 @@ def free_space(d: Path) -> int:
     return freed
 
 
+def cmd_story(args) -> None:
+    import uuid
+
+    from . import storygen
+
+    tools.check_ffmpeg_has_subtitles()
+    d = WORK / f"story_{args.id or uuid.uuid4().hex[:8]}"
+    d.mkdir(parents=True, exist_ok=True)
+    tools.save_json(d / "info.json", {"title": f"AI story: {args.topic[:80]}", "url": None})
+    try:
+        storygen.make_story(args.topic, d, style=args.style, language=args.language, length=args.length,
+                            voice=args.voice, quality=args.quality, hashtags=args.hashtags,
+                            music_dir=ROOT / "music")
+    except Exception as e:  # noqa: BLE001
+        raise SystemExit(f"Error: {e}") from None
+
+
 def cmd_app(args) -> None:
     from .app import serve
 
@@ -271,6 +288,17 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--cleanup", action="store_true",
                    help="delete the downloaded video + audio after clips are made (clips are kept)")
     r.set_defaults(fn=cmd_run)
+
+    g = sub.add_parser("story", help="generate an AI 2D-animated story Short")
+    g.add_argument("topic")
+    g.add_argument("--style", choices=["cartoon", "anime", "storybook"], default="cartoon")
+    g.add_argument("--language", choices=["en", "hi", "mr"], default="en")
+    g.add_argument("--length", type=int, choices=[30, 45, 60], default=45)
+    g.add_argument("--voice", choices=["female", "male"], default="female")
+    g.add_argument("--quality", choices=["fast", "best"], default="fast")
+    g.add_argument("--hashtags", default="#shorts #KadakClips #story")
+    g.add_argument("--id", help=argparse.SUPPRESS)
+    g.set_defaults(fn=cmd_story)
 
     for name, help_ in (("app", "open the dashboard (make, track and review clips)"),
                         ("review", "same as: app")):

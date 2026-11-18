@@ -133,6 +133,7 @@ class UploadQueue:
             "id": uuid.uuid4().hex[:8], "clip": clip_rel, "title": title, "description": desc,
             "tags": [h.lstrip("#") for h in hashtags][:15], "status": "waiting", "progress": 0,
             "publish_at": None, "video_id": None, "error": "", "created": time.time(),
+            "synthetic": bool(meta.get("synthetic")),
         }
         with self.lock:
             if any(it["clip"] == clip_rel and it["status"] != "failed" for it in self.items):
@@ -210,7 +211,8 @@ class UploadQueue:
 
             try:
                 vid = self.yt.upload(path, it["title"], it["description"], it["tags"], s["category"],
-                                     "private" if s["mode"] == "private" else "public", publish_at, prog)
+                                     "private" if s["mode"] == "private" else "public", publish_at, prog,
+                                     synthetic=it.get("synthetic", False))
             except QuotaError as e:
                 with self.lock:
                     it["status"], it["publish_at"], it["error"] = "waiting", None, str(e)

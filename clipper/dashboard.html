@@ -111,6 +111,20 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
 .vacts{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:auto}
 .vacts .go{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer}
 .vacts .go:disabled{opacity:.6;cursor:default}
+.radios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (max-width:700px){.radios{grid-template-columns:1fr}}
+.radio{position:relative;display:block;cursor:pointer;margin:0}
+.radio input{position:absolute;opacity:0;pointer-events:none}
+.radio .opt{display:flex;flex-direction:column;gap:3px;border:1.5px solid var(--line);border-radius:11px;padding:12px 14px;background:var(--panel2);height:100%}
+.radio .opt b{font-size:14px;color:var(--text)} .radio .opt span{font-size:12px;color:var(--muted)}
+.radio .opt::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid #555b69;position:absolute;right:12px;top:13px}
+.radio input:checked + .opt{border-color:var(--accent);background:rgba(255,212,0,.07)}
+.radio input:checked + .opt::before{border-color:var(--accent);background:radial-gradient(var(--accent) 45%,transparent 50%)}
+.radio input:focus-visible + .opt{outline:2px solid var(--accent);outline-offset:2px}
+.story-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
+@media (max-width:900px){.story-grid{grid-template-columns:1fr}}
+textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;outline:none;font:inherit;color:inherit;resize:vertical;min-height:84px}
+textarea:focus{border-color:var(--accent)}
 </style>
 </head>
 <body>
@@ -195,6 +209,38 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
       <div class="jobs" id="jobs"></div>
     </section>
   </div>
+
+  <section class="card" id="storyCard">
+    <div class="yt-head"><h2>Create AI story video</h2><span class="chip">2D animated · runs on this Mac · marked as AI on YouTube</span></div>
+    <form id="storyForm" autocomplete="off">
+      <div class="story-grid">
+        <div>
+          <div class="field"><label for="sTopic">Story idea</label>
+            <textarea id="sTopic" placeholder="e.g. A lazy cat in Mumbai who secretly becomes the best street cricket player"></textarea></div>
+          <div class="field"><label>Animation style</label>
+            <div class="radios" role="radiogroup" aria-label="Animation style">
+              <label class="radio"><input type="radio" name="sStyle" value="cartoon" checked><span class="opt"><b>Cartoon</b><span>Flat colors, bold outlines, fun</span></span></label>
+              <label class="radio"><input type="radio" name="sStyle" value="anime"><span class="opt"><b>Anime</b><span>Cel shading, dramatic, cinematic</span></span></label>
+              <label class="radio"><input type="radio" name="sStyle" value="storybook"><span class="opt"><b>Storybook</b><span>Soft watercolor, warm, gentle</span></span></label>
+            </div></div>
+        </div>
+        <div>
+          <div class="row2">
+            <div class="field"><label for="sLang">Narration language</label><select id="sLang"><option value="hi">Hindi</option><option value="en">English</option><option value="mr">Marathi (Hindi voice)</option></select></div>
+            <div class="field"><label for="sVoice">Voice</label><select id="sVoice"><option value="female">Female</option><option value="male">Male</option></select></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="sLen">Length</label><select id="sLen"><option value="30">30 seconds</option><option value="45" selected>45 seconds</option><option value="60">60 seconds</option></select></div>
+            <div class="field"><label for="sQual">Drawing quality</label><select id="sQual"><option value="fast">Fast (~40 s per scene)</option><option value="best">Best (~95 s per scene)</option></select></div>
+          </div>
+          <div class="field"><label for="sTags">Hashtags</label><input type="text" id="sTags" value="#shorts #KadakClips #story"></div>
+          <button class="btn primary" id="sGo" type="submit">Create video</button>
+          <div class="err" id="sErr"></div>
+          <p class="hint">Takes about 5–15 minutes. It appears under Jobs, then in Clips for review. Background music: put .mp3 files in the <code>music</code> folder.</p>
+        </div>
+      </div>
+    </form>
+  </section>
 
   <section class="card" id="find">
     <div class="yt-head"><h2>Find videos to clip</h2><span class="chip">Only shows videos YouTube marks Creative Commons (CC BY)</span></div>
@@ -559,6 +605,17 @@ async function findVideos(more){
 $('findForm').onsubmit = e => { e.preventDefault(); findVideos(false); };
 $('fMore').onclick = () => findVideos(true);
 $('fcc').onchange = () => { if ($('fcc').value === '0') $('fErr').textContent = 'Standard-license videos belong to their creators. Clipping them without permission can get your channel copyright strikes.'; else $('fErr').textContent = ''; };
+
+// ---------- story ----------
+$('storyForm').onsubmit = async e => {
+  e.preventDefault(); $('sErr').textContent = ''; $('sGo').disabled = true;
+  try {
+    await api('/api/story', {topic: $('sTopic').value, style: document.querySelector('input[name=sStyle]:checked').value,
+      language: $('sLang').value, voice: $('sVoice').value, length: $('sLen').value, quality: $('sQual').value, hashtags: $('sTags').value});
+    $('sTopic').value = ''; $('sGo').textContent = 'Added to Jobs ✓'; setTimeout(() => $('sGo').textContent = 'Create video', 2500); loadJobs();
+  } catch (x) { $('sErr').textContent = x.message; }
+  $('sGo').disabled = false;
+};
 
 // ---------- settings ----------
 api('/api/settings').then(st => { $('cookies').value = st.cookies_browser || ''; });

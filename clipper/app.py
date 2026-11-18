@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import tools
-from .jobs import JobQueue, build_args
+from .jobs import JobQueue, build_args, build_story_args
 from .uploads import UploadQueue
 from .youtube import YouTube
 
@@ -247,6 +247,15 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     return self._send(400, {"error": str(e)})
                 return self._send(200, queue.add(data, args))
 
+            if path == "/api/story":
+                try:
+                    args = build_story_args(data)
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                job = queue.add({"source": data.get("topic", "")}, args)
+                with queue.lock:
+                    job["label"] = f"🎨 Story: {data.get('topic', '')[:70]}"
+                return self._send(200, job)
             if path == "/api/live":
                 try:
                     return self._send(200, live.start(data))
