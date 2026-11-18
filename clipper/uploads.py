@@ -86,6 +86,11 @@ class UploadQueue:
         with self.lock:
             return {it["clip"]: {"status": it["status"], "video_id": it.get("video_id")} for it in self.items}
 
+    def resume(self) -> None:
+        with self.lock:
+            self.paused_until = 0.0
+            self.pause_reason = ""
+
     def update_settings(self, data: dict) -> dict:
         s = dict(self.settings)
         if data.get("mode") in ("schedule", "public", "private"):

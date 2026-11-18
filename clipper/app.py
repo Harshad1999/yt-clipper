@@ -299,6 +299,9 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
                 return self._send(200, yt.status())
+            if path == "/api/youtube/resume":
+                uploads.resume()
+                return self._send(200, {"ok": True})
             if path == "/api/youtube/disconnect":
                 yt.disconnect()
                 return self._send(200, yt.status())

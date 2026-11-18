@@ -416,7 +416,10 @@ async function loadYT(){
     $('sStart').value = st.window_start; $('sEnd').value = st.window_end; $('sCat').value = st.category;
     $('sAuto').checked = st.auto_queue; $('sCredit').checked = st.credit;
   }
-  $('ytPause').innerHTML = yt.paused_until ? `<div class="pause">${esc(yt.pause_reason)} Resumes ${fmtWhen(yt.paused_until)}.</div>` : '';
+  $('ytPause').innerHTML = yt.paused_until ? `<div class="pause" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+    <span>${esc(yt.pause_reason)} Resumes ${fmtWhen(yt.paused_until)}. Uploads only happen while this dashboard is open.</span>
+    <button class="btn sm" id="ytResume">Try now</button></div>` : '';
+  $('ytResume')?.addEventListener('click', async () => { await api('/api/youtube/resume', {}); loadYT(); });
   const box = $('ytQueue');
   if (box.contains(document.activeElement)) return; // don't clobber a title being edited
   if (!yt.items.length) { box.innerHTML = '<div class="empty">Tap <b>Keep</b> on a clip and it will be uploaded here.</div>'; return; }
