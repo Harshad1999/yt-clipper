@@ -62,8 +62,14 @@ def build_args(opts: dict, presets: dict) -> list[str]:
             raise ValueError("Unknown language.")
         args += ["--language", lang]
     args += ["--model", MODELS.get(opts.get("speed") or "best", MODELS["best"])]
+    picker = opts.get("picker") or "smart"
+    if picker not in ("smart", "fast"):
+        raise ValueError("Unknown clip picker.")
+    args += ["--picker", picker]
     if not opts.get("chat", True):
         args.append("--no-chat")
+    if opts.get("cleanup", True):
+        args.append("--cleanup")
     tags = (opts.get("hashtags") or "").strip()
     if tags:
         args += ["--hashtags", tags[:200]]
@@ -137,6 +143,10 @@ class JobQueue:
                 pass
         return True
 
+    def busy(self) -> bool:
+        with self.lock:
+            return any(j["status"] == "running" for j in self.jobs)
+
     def remove(self, job_id: str) -> None:
         with self.lock:
             self.jobs = [j for j in self.jobs if not (j["id"] == job_id and j["status"] not in ("queued", "running"))]
@@ -166,6 +176,8 @@ class JobQueue:
             job["detail"] = f"{float(m.group(1)):.0f}%"
         elif (m := _RENDER_RE.match(line)) and job["stage"] == 5:
             job["detail"] = f"clip {m.group(1)} of {m.group(2)}"
+        elif line.strip().startswith("reading part ") and job["stage"] == 4:
+            job["detail"] = "AI " + line.strip().split(" (")[0]
         elif "chat messages" in line and job["stage"] == 1:
             job["detail"] = line.strip()
         elif line.startswith("  '") and " by " in line and job["stage"] == 1:
@@ -174,6 +186,9 @@ class JobQueue:
         frac = 0.0
         if job["detail"].endswith("%"):
             frac = float(job["detail"][:-1]) / 100
+        elif job["detail"].startswith("AI reading part "):
+            a, b = re.findall(r"\d+", job["detail"])[:2]
+            frac = (int(a) - 1) / int(b)
         elif job["detail"].startswith("clip "):
             a, b = re.findall(r"\d+", job["detail"])[:2]
             frac = int(a) / int(b)

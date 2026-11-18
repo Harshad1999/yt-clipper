@@ -44,6 +44,37 @@ def _clips(work: Path, uploads: dict) -> list[dict]:
     return out
 
 
+def _size(p: Path) -> int:
+    if p.is_symlink():
+        return 0
+    if p.is_file():
+        return p.stat().st_size
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def _streams(work: Path) -> list[dict]:
+    out = []
+    for d in sorted(work.iterdir(), key=lambda x: -x.stat().st_mtime):
+        if not d.is_dir():
+            continue
+        info = {}
+        if (d / "info.json").exists():
+            try:
+                info = json.loads((d / "info.json").read_text())
+            except json.JSONDecodeError:
+                pass
+        big = sum(_size(f) for f in [d / "audio.wav", *d.glob("source.*")])
+        clips = d / "clips"
+        out.append({
+            "folder": d.name, "title": info.get("title") or d.name, "url": info.get("url"),
+            "total": _size(d), "video": big, "clips_size": _size(clips) if clips.exists() else 0,
+            "clips": len(list(clips.glob("**/*.mp4"))) if clips.exists() else 0,
+            "kept": len(list((clips / "kept").glob("*.mp4"))) if (clips / "kept").exists() else 0,
+            "has_video": big > 0 or any(d.glob("source.*")),
+        })
+    return out
+
+
 def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_browser: bool = True) -> None:
     work = work.resolve()
     work.mkdir(exist_ok=True)
@@ -101,6 +132,8 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     return self._redirect("/#youtube")
             if path == "/api/youtube":
                 return self._send(200, {**yt.status(), **uploads.state()})
+            if path == "/api/streams":
+                return self._send(200, _streams(work))
             if path == "/api/clips":
                 return self._send(200, _clips(work, uploads.by_clip()))
             if path == "/api/jobs":
@@ -209,6 +242,26 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     except ValueError:
                         pass
                 return self._send(200, {"ok": True, "queued": queued})
+
+            m = re.fullmatch(r"/api/streams/([A-Za-z0-9_-]+)/(free|delete)", path)
+            if m:
+                d = (work / m.group(1)).resolve()
+                if not d.is_dir() or d.parent != work:
+                    return self._send(404, {"error": "Not found."})
+                if queue.busy():
+                    return self._send(409, {"error": "A clip job is running. Try again when it finishes."})
+                from .cli import free_space
+                if m.group(2) == "free":
+                    freed = free_space(d)
+                    return self._send(200, {"ok": True, "freed": freed})
+                pending = [it for it in uploads.state()["items"]
+                           if it["clip"].startswith(d.name + "/") and it["status"] in ("waiting", "uploading")]
+                if pending:
+                    return self._send(409, {"error": f"{len(pending)} clip(s) from this stream are still waiting to "
+                                                     "upload. Remove them from the YouTube queue first."})
+                freed = _size(d)
+                shutil.rmtree(d)
+                return self._send(200, {"ok": True, "freed": freed})
 
             if path == "/api/youtube/client":
                 try:

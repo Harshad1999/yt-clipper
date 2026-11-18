@@ -133,8 +133,12 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
           <div class="field"><label for="speed">Transcription</label>
             <select id="speed"><option value="best">Best captions</option><option value="fast">Faster (3x)</option></select></div>
         </div>
+        <div class="field"><label for="picker">How to pick moments</label>
+          <select id="picker"><option value="smart">Smart: AI finds complete moments with a story (slower)</option>
+          <option value="fast">Fast: loudest / most hyped moments</option></select></div>
         <div class="field"><label for="hashtags">Hashtags</label><input type="text" id="hashtags" value="#GTA6 #shorts #gaming"></div>
         <label class="check"><input type="checkbox" id="chat" checked> Use chat replay to find moments (slower, better picks)</label>
+        <label class="check"><input type="checkbox" id="cleanup" checked> Delete the downloaded video after clips are made (saves space, clips are kept)</label>
         <button class="btn primary" id="go" type="submit">Make clips</button>
         <div class="err" id="err"></div>
       </form>
@@ -213,6 +217,11 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
     </div>
     <div class="grid" id="grid"></div>
   </section>
+  <section class="card" id="storage">
+    <div class="yt-head"><h2>Storage</h2><span class="chip" id="stTotal"></span></div>
+    <div class="uq" id="stList"></div>
+    <div class="err" id="stErr"></div>
+  </section>
 </main>
 
 <script>
@@ -237,7 +246,7 @@ $('form').onsubmit = async e => {
     await api('/api/jobs', {
       source: $('source').value, start: $('start').value, end: $('end').value, count: $('count').value,
       layout: $('layout').value, preset: $('preset').value, language: $('language').value,
-      speed: $('speed').value, hashtags: $('hashtags').value, chat: $('chat').checked,
+      speed: $('speed').value, hashtags: $('hashtags').value, chat: $('chat').checked, picker: $('picker').value, cleanup: $('cleanup').checked,
     });
     $('source').value = ''; $('start').value = ''; $('end').value = '';
     loadJobs();
@@ -272,7 +281,7 @@ async function loadJobs(){
   $('status').textContent = running ? `Working${queued ? ` · ${queued} queued` : ''}` : 'Idle';
   $('status').classList.toggle('busy', !!running);
   const doneCount = jobs.filter(j => j.status === 'done').length;
-  if (doneCount !== lastDoneCount) { lastDoneCount = doneCount; loadClips(); }
+  if (doneCount !== lastDoneCount) { lastDoneCount = doneCount; loadClips(); loadStorage(); }
 
   const box = $('jobs');
   if (!jobs.length) { box.innerHTML = '<div class="empty">No jobs yet. Paste a link and hit “Make clips”.</div>'; return; }
@@ -404,10 +413,35 @@ $('ytFile').onchange = async () => {
   } catch (x) { $('ytErr').textContent = x.message; }
 });
 
+// ---------- storage ----------
+const gb = b => b >= 1e9 ? (b/1e9).toFixed(2) + ' GB' : (b/1e6).toFixed(0) + ' MB';
+async function loadStorage(){
+  let list; try { list = await api('/api/streams'); } catch { return; }
+  $('stTotal').textContent = 'Using ' + gb(list.reduce((a, x) => a + x.total, 0));
+  $('stList').innerHTML = list.length ? list.map(x => `<div class="ui" style="grid-template-columns:1fr auto">
+      <div><div class="job-title">${esc(x.title)}</div>
+      <div class="job-sub">${gb(x.total)} total · video ${x.has_video ? gb(x.video) : 'deleted'} · ${x.clips} clips (${x.kept} kept, ${gb(x.clips_size)})</div></div>
+      <div class="job-actions" style="margin:0">
+        ${x.has_video ? `<button class="btn sm" data-free="${esc(x.folder)}" title="Delete the downloaded video and audio, keep clips">Free space</button>` : ''}
+        <button class="btn sm" data-del="${esc(x.folder)}" style="color:#ff8a8d">Delete everything</button></div></div>`).join('')
+    : '<div class="empty">Nothing stored yet.</div>';
+  $('stList').querySelectorAll('[data-free]').forEach(b => b.onclick = () => clean(b.dataset.free, 'free'));
+  $('stList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    if (confirm('Delete this stream and ALL its clips (including kept ones)? This cannot be undone.')) clean(b.dataset.del, 'delete');
+  });
+}
+async function clean(folder, mode){
+  $('stErr').textContent = '';
+  try { const r = await api(`/api/streams/${encodeURIComponent(folder)}/${mode}`, {}); $('stErr').style.color = 'var(--keep)'; $('stErr').textContent = 'Freed ' + gb(r.freed); }
+  catch (x) { $('stErr').style.color = ''; $('stErr').textContent = x.message; }
+  loadStorage(); loadClips();
+}
+
 // ---------- boot ----------
 api('/api/presets').then(p => { presets = p; renderPresets(); });
 loadJobs(); setInterval(loadJobs, 1500);
 loadYT(); setInterval(loadYT, 3000);
+loadStorage(); setInterval(loadStorage, 15000);
 if (location.hash === '#youtube') setTimeout(() => $('youtube').scrollIntoView({behavior:'smooth'}), 300);
 </script>
 </body>

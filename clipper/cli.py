@@ -104,7 +104,17 @@ def cmd_run(args) -> None:
     chat = tools.load_json(d / "chat.json") if (d / "chat.json").exists() else []
     loud = highlights.audio_loudness(d / "audio.wav")
     scores = highlights.score(loud, chat, tr)
-    moments = highlights.pick(scores, tr, count=args.count, min_len=args.min_len, max_len=args.max_len)
+    moments = None
+    if args.picker == "smart":
+        from . import story
+        try:
+            moments = story.pick(tr, scores, count=args.count, min_len=args.min_len, max_len=args.max_len,
+                                 model=args.llm)
+            print(f"  AI editor picked {len(moments)} moments")
+        except Exception as e:  # noqa: BLE001 - never lose a run because of the AI step
+            print(f"  smart picker failed ({type(e).__name__}: {str(e)[:150]}); using the fast picker")
+    if moments is None:
+        moments = highlights.pick(scores, tr, count=args.count, min_len=args.min_len, max_len=args.max_len)
     tools.save_json(d / "highlights.json", moments)
     if not moments:
         print("  no stand-out moments found (stream may be too short or too flat)")
@@ -133,15 +143,32 @@ def cmd_run(args) -> None:
         finally:
             ass.unlink(missing_ok=True)
         text = highlights.clip_text(tr, m["start"], m["end"])
-        peak_text = highlights.clip_text(tr, max(m["start"], m["peak"] - 4), min(m["end"], m["peak"] + 6)) or text
-        hook = peak_text[:90].rsplit(" ", 1)[0] + "…" if len(peak_text) > 90 else peak_text
+        hook = m.pop("title", None)  # AI editor's hook title, when the smart picker was used
+        if not hook:
+            peak_text = highlights.clip_text(tr, max(m["start"], m["peak"] - 4), min(m["end"], m["peak"] + 6)) or text
+            hook = peak_text[:90].rsplit(" ", 1)[0] + "…" if len(peak_text) > 90 else peak_text
         tools.save_json(out.with_suffix(".json"), {
             **m, "at": stamp, "title": info.get("title"), "transcript": text,
             "caption": f"{hook} {tag}".strip(), "hook": hook, "hashtags": tag,
             "uploader": info.get("uploader"), "url": info.get("webpage_url") or info.get("url"),
         })
+    if args.cleanup:
+        freed = free_space(d)
+        print(f"  deleted the downloaded video and audio ({freed / 1e9:.2f} GB freed; clips kept)")
     print(f"\nDone in {(time.time() - t0) / 60:.1f} min -> {clips}")
     print("Review them in the dashboard:  uv run clipper app")
+
+
+def free_space(d: Path) -> int:
+    """Delete the big source files of a stream folder, keep clips/transcript. Returns bytes freed."""
+    freed = 0
+    for f in [d / "audio.wav", *d.glob("source.*")]:
+        if f.is_symlink():  # local file: only remove our link, never the user's original
+            f.unlink()
+        elif f.is_file():
+            freed += f.stat().st_size
+            f.unlink()
+    return freed
 
 
 def cmd_app(args) -> None:
@@ -205,7 +232,12 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--model", default="mlx-community/whisper-large-v3-turbo",
                    help="whisper model (faster/smaller: mlx-community/whisper-small-mlx)")
     r.add_argument("--no-chat", action="store_true", help="skip chat replay download")
+    r.add_argument("--picker", choices=["smart", "fast"], default="smart",
+                   help="smart: local AI reads the transcript for complete moments (default) | fast: loudness/chat only")
+    r.add_argument("--llm", default="mlx-community/Qwen3-8B-4bit", help="local model for the smart picker")
     r.add_argument("--hashtags", default="#GTA6 #shorts #gaming")
+    r.add_argument("--cleanup", action="store_true",
+                   help="delete the downloaded video + audio after clips are made (clips are kept)")
     r.set_defaults(fn=cmd_run)
 
     for name, help_ in (("app", "open the dashboard (make, track and review clips)"),
