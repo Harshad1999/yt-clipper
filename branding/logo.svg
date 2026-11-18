@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#2a2a2e"/><stop offset="1" stop-color="#0b0b0d"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <!-- a vertical "Short" card, tilted -->
+  <g transform="rotate(-9 400 400)">
+    <rect x="250" y="150" width="300" height="500" rx="54" fill="#FFD400"/>
+    <rect x="250" y="150" width="300" height="500" rx="54" fill="none" stroke="#fff3a6" stroke-width="6" opacity=".55"/>
+    <!-- lightning bolt: kadak -->
+    <path d="M428 215 L318 418 L392 418 L356 588 L486 362 L408 362 L452 215 Z" fill="#111"/>
+  </g>
+  <!-- cut marks: it's a clip -->
+  <g stroke="#ff3b30" stroke-width="14" stroke-linecap="round">
+    <line x1="168" y1="232" x2="214" y2="232"/><line x1="586" y1="568" x2="632" y2="568"/>
+  </g>
+</svg>

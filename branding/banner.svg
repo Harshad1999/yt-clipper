@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1440" viewBox="0 0 2560 1440">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="75%">
+      <stop offset="0" stop-color="#232327"/><stop offset="1" stop-color="#09090b"/>
+    </radialGradient>
+    <pattern id="dots" width="40" height="40" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="2" fill="#ffffff" opacity=".05"/></pattern>
+  </defs>
+  <rect width="2560" height="1440" fill="url(#bg)"/>
+  <rect width="2560" height="1440" fill="url(#dots)"/>
+  <!-- tilted short cards in the background (outside the safe area on phones) -->
+  <g opacity=".9">
+    <rect x="300" y="430" width="170" height="300" rx="30" fill="#FFD400" transform="rotate(-12 385 580)" opacity=".18"/>
+    <rect x="2250" y="760" width="170" height="300" rx="30" fill="#FFD400" transform="rotate(10 2335 910)" opacity=".18"/>
+  </g>
+  <!-- safe area on all devices: 1546 x 423 centred -->
+  <g transform="translate(1280 720) scale(0.9) translate(-1423 -720)"><g transform="translate(1280 720)">
+    <g transform="translate(-600 0) scale(.42) translate(-400 -400)">
+      <g transform="rotate(-9 400 400)">
+        <rect x="250" y="150" width="300" height="500" rx="54" fill="#FFD400"/>
+        <path d="M428 215 L318 418 L392 418 L356 588 L486 362 L408 362 L452 215 Z" fill="#111"/>
+      </g>
+    </g>
+    <text x="-430" y="18" font-family="Arial Black, Helvetica Neue, Arial" font-weight="900" font-size="150" fill="#ffffff" letter-spacing="-3">KADAK <tspan fill="#FFD400">CLIPS</tspan></text>
+    <text x="-424" y="118" font-family="Helvetica Neue, Arial" font-weight="600" font-size="52" fill="#b9bcc6">Gaming · Podcasts · Tech — India's best moments, daily</text>
+  </g></g>
+</svg>
