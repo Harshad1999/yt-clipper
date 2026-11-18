@@ -431,7 +431,7 @@ async function loadYT(){
       : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
       : `<span class="when">Uploaded ${it.uploaded ? fmtWhen(it.uploaded) : ''}</span>`;
     const link = it.video_id ? `<a class="btn sm" href="https://youtube.com/shorts/${esc(it.video_id)}" target="_blank" rel="noopener">Open</a>` : '';
-    const acts = `${link}${it.status === 'failed' ? `<button class="btn sm" data-retry="${it.id}">Retry</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
+    const acts = `${link}${it.status === 'failed' || (it.status === 'waiting' && it.error) ? `<button class="btn sm" data-retry="${it.id}">Try again</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
     return `<div class="ui"><span class="badge b-${it.status}">${UPLABEL[it.status].replace('Upload ','')}</span>
       <div><input data-title="${it.id}" value="${esc(it.title)}" maxlength="100" ${editable ? '' : 'disabled'} title="${editable ? 'Click to edit the title' : ''}">${when}</div>
       <div class="job-actions" style="margin:0">${acts}</div></div>`;
