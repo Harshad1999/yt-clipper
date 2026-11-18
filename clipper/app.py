@@ -52,7 +52,8 @@ def _size(p: Path) -> int:
     return sum(f.stat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
 
 
-def _streams(work: Path) -> list[dict]:
+def _streams(work: Path, by_clip: dict | None = None) -> list[dict]:
+    by_clip = by_clip or {}
     out = []
     for d in sorted(work.iterdir(), key=lambda x: -x.stat().st_mtime):
         if not d.is_dir():
@@ -71,6 +72,11 @@ def _streams(work: Path) -> list[dict]:
             "clips": len(list(clips.glob("**/*.mp4"))) if clips.exists() else 0,
             "kept": len(list((clips / "kept").glob("*.mp4"))) if (clips / "kept").exists() else 0,
             "has_video": big > 0 or any(d.glob("source.*")),
+            "to_review": len([p for p in clips.glob("*.mp4")]) if clips.exists() else 0,
+            "delete_at": max((v["delete_at"] for k, v in by_clip.items()
+                              if k.startswith(d.name + "/") and v.get("delete_at")), default=None),
+            "waiting_upload": sum(1 for k, v in by_clip.items()
+                                  if k.startswith(d.name + "/") and v["status"] in ("waiting", "uploading", "failed")),
         })
     return out
 
@@ -163,7 +169,7 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     it["clipped"] = it["id"] in done
                 return self._send(200, res)
             if path == "/api/streams":
-                return self._send(200, _streams(work))
+                return self._send(200, _streams(work, uploads.by_clip()))
             if path == "/api/clips":
                 return self._send(200, _clips(work, uploads.by_clip()))
             if path == "/api/jobs":
@@ -384,6 +390,21 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
 
         def do_OPTIONS(self):
             self._send(403, {"error": "forbidden"})
+
+    import threading
+    import time as _time
+
+    def _janitor():
+        while True:
+            _time.sleep(60)
+            try:
+                gone = uploads.janitor(queue.busy)
+                if gone:
+                    print(f"Auto-deleted (public on YouTube): {', '.join(gone)}")
+            except Exception as e:  # noqa: BLE001
+                print(f"auto-delete error: {e}")
+
+    threading.Thread(target=_janitor, daemon=True).start()
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/"

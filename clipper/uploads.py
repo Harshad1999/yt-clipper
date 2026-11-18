@@ -25,6 +25,8 @@ DEFAULT_SETTINGS = {
     "auto_queue": True,      # tapping Keep adds the clip to the queue
     "category": "20",        # 20 Gaming, 24 Entertainment, 22 People & Blogs, 17 Sports
     "credit": True,          # add "Credit: <channel> <link>" to description
+    "auto_delete": True,     # delete local files once a clip is public on YouTube
+    "delete_after_h": 1,     # ...this many hours after it went public (0 = right away)
 }
 EDITABLE = {"title", "description"}
 
@@ -82,9 +84,55 @@ class UploadQueue:
                     "paused_until": self.paused_until if self.paused_until > time.time() else 0,
                     "pause_reason": self.pause_reason if self.paused_until > time.time() else ""}
 
+    def public_at(self, it: dict) -> float | None:
+        if it["status"] == "scheduled":
+            return it.get("publish_at")
+        if it["status"] == "published":
+            return it.get("uploaded")
+        return None  # waiting / failed / private: never auto-deleted
+
+    def delete_at(self, it: dict) -> float | None:
+        if not self.settings.get("auto_delete"):
+            return None
+        t = self.public_at(it)
+        return None if t is None else t + float(self.settings.get("delete_after_h", 1)) * 3600
+
     def by_clip(self) -> dict:
         with self.lock:
-            return {it["clip"]: {"status": it["status"], "video_id": it.get("video_id")} for it in self.items}
+            return {it["clip"]: {"status": it["status"], "video_id": it.get("video_id"),
+                                 "delete_at": self.delete_at(it)} for it in self.items if not it.get("local_deleted")}
+
+    def janitor(self, busy) -> list[str]:
+        """Delete local copies of clips that are public on YouTube, then whole stream folders once
+        nothing in them still needs you (no clips left to review or waiting to upload)."""
+        import shutil
+
+        now, removed = time.time(), []
+        with self.lock:
+            due = [it for it in self.items if not it.get("local_deleted") and (self.delete_at(it) or now + 1) <= now]
+            for it in due:
+                clip = self.work / it["clip"]
+                for f in (clip, clip.with_suffix(".json")):
+                    f.unlink(missing_ok=True)
+                it["local_deleted"] = True
+                removed.append(it["clip"])
+            if due:
+                self._save()
+            done_folders = {it["clip"].split("/")[0] for it in self.items if it.get("local_deleted")}
+            pending = {it["clip"].split("/")[0] for it in self.items if not it.get("local_deleted")}
+        if busy():
+            return removed
+        for name in done_folders - pending:
+            d = self.work / name
+            clips = d / "clips"
+            if not d.is_dir():
+                continue
+            left = [p for p in clips.glob("**/*.mp4") if p.parent.name != "rejected"] if clips.exists() else []
+            if left or time.time() - d.stat().st_mtime < 600:
+                continue  # still has clips to review/keep, or something touched it recently
+            shutil.rmtree(d, ignore_errors=True)
+            removed.append(name + "/")
+        return removed
 
     def resume(self) -> None:
         with self.lock:
@@ -106,6 +154,13 @@ class UploadQueue:
         for k in ("auto_queue", "credit"):
             if k in data:
                 s[k] = bool(data[k])
+        if "auto_delete" in data:
+            s["auto_delete"] = bool(data["auto_delete"])
+        if "delete_after_h" in data:
+            try:
+                s["delete_after_h"] = max(0.0, min(24 * 30, float(data["delete_after_h"])))
+            except (TypeError, ValueError):
+                raise ValueError("Delete delay must be a number of hours.") from None
         if str(data.get("category", s["category"])) in ("20", "24", "22", "17", "23", "10"):
             s["category"] = str(data.get("category", s["category"]))
         with self.lock:

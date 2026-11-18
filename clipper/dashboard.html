@@ -291,6 +291,8 @@ textarea:focus{border-color:var(--accent)}
       <div class="toggles">
         <label class="check"><input type="checkbox" id="sAuto"> Upload automatically when I tap Keep</label>
         <label class="check"><input type="checkbox" id="sCredit"> Credit the original channel in the description</label>
+        <label class="check"><input type="checkbox" id="sDel"> Delete local files once a clip is public on YouTube,
+          <select id="sDelH" style="width:auto;padding:3px 8px;margin-left:4px"><option value="0">right away</option><option value="1">after 1 hour</option><option value="24">after 1 day</option><option value="168">after 7 days</option></select></label>
       </div>
       <div id="ytPause"></div>
       <div class="uq" id="ytQueue"></div>
@@ -451,7 +453,7 @@ function renderClips(){
     const moves = {new:[['kept','Keep','k'],['rejected','Reject','r']], kept:[['new','Undo','n'],['rejected','Reject','r']], rejected:[['new','Undo','n'],['kept','Keep','k']]}[tab];
     el.innerHTML = `<video controls preload="metadata" src="${src}#t=0.5"></video>
       <div class="body">
-        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${c.upload ? `<span class="up-badge b-${c.upload.status}">${UPLABEL[c.upload.status] || c.upload.status}</span>` : esc(c.at)}</span></div>
+        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${c.upload ? `<span class="up-badge b-${c.upload.status}">${UPLABEL[c.upload.status] || c.upload.status}</span>${c.upload.delete_at ? ` <span class="up-badge b-std" title="This local copy is deleted automatically after the clip is public" data-del-at="${c.upload.delete_at}">🗑 ${left(c.upload.delete_at)}</span>` : ''}` : esc(c.at)}</span></div>
         <div class="caption">${esc(c.caption)}</div>
         <div class="acts">
           ${moves.map(([to,label,cls]) => `<button class="${cls}" data-to="${to}">${label}</button>`).join('')}
@@ -474,6 +476,12 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on')); b.classList.add('on'); tab = b.dataset.s; renderClips();
 });
 
+// ---------- countdowns ----------
+const left = t => { const s = Math.max(0, Math.round(t - Date.now()/1000)); if (s < 60) return 'under a minute';
+  const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
+setInterval(() => document.querySelectorAll('[data-del-at]').forEach(el => { el.textContent = (el.classList.contains('up-badge') ? '🗑 ' : '') + left(+el.dataset.delAt); }), 30000);
+
 // ---------- youtube ----------
 let yt = {connected:false}, settingsLoaded = false;
 const UPLABEL = {waiting:'Upload queued', uploading:'Uploading', scheduled:'Scheduled', published:'On YouTube', private:'Private on YouTube', failed:'Upload failed'};
@@ -494,6 +502,7 @@ async function loadYT(){
     $('sMode').value = st.mode; $('sInt').value = st.interval_min; $('sCap').value = st.daily_cap;
     $('sStart').value = st.window_start; $('sEnd').value = st.window_end; $('sCat').value = st.category;
     $('sAuto').checked = st.auto_queue; $('sCredit').checked = st.credit;
+    $('sDel').checked = st.auto_delete; $('sDelH').value = String(st.delete_after_h);
   }
   $('ytPause').innerHTML = yt.paused_until ? `<div class="pause" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
     <span>${esc(yt.pause_reason)} Resumes ${fmtWhen(yt.paused_until)}. Uploads only happen while this dashboard is open.</span>
@@ -505,7 +514,7 @@ async function loadYT(){
   box.innerHTML = yt.items.map(it => {
     const editable = it.status === 'waiting' || it.status === 'failed';
     const when = it.status === 'failed' ? `<span class="when err">${esc(it.error)}</span>`
-      : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}</span>`
+      : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}${it.local_deleted ? ' · local copy deleted' : yt.settings.auto_delete ? ` · local copy deletes in <span data-del-at="${it.publish_at + yt.settings.delete_after_h*3600}">${left(it.publish_at + yt.settings.delete_after_h*3600)}</span>` : ''}</span>`
       : it.status === 'waiting' ? `<span class="when${it.error ? ' err' : ''}">${esc(it.error) || 'Uploads in a moment'}</span>`
       : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
       : `<span class="when">Uploaded ${it.uploaded ? fmtWhen(it.uploaded) : ''}</span>`;
@@ -527,10 +536,11 @@ $('ytFile').onchange = async () => {
   catch (x) { $('ytErr').textContent = x instanceof SyntaxError ? 'That file isn’t valid JSON.' : x.message; }
   $('ytFile').value = ''; loadYT();
 };
-['sMode','sInt','sCap','sStart','sEnd','sCat','sAuto','sCredit'].forEach(id => $(id).onchange = async () => {
+['sMode','sInt','sCap','sStart','sEnd','sCat','sAuto','sCredit','sDel','sDelH'].forEach(id => $(id).onchange = async () => {
   try {
     await api('/api/youtube/settings', {mode:$('sMode').value, interval_min:$('sInt').value, daily_cap:$('sCap').value,
-      window_start:$('sStart').value, window_end:$('sEnd').value, category:$('sCat').value, auto_queue:$('sAuto').checked, credit:$('sCredit').checked});
+      window_start:$('sStart').value, window_end:$('sEnd').value, category:$('sCat').value, auto_queue:$('sAuto').checked, credit:$('sCredit').checked,
+      auto_delete:$('sDel').checked, delete_after_h:$('sDelH').value});
     $('ytErr').textContent = '';
   } catch (x) { $('ytErr').textContent = x.message; }
 });
@@ -542,7 +552,8 @@ async function loadStorage(){
   $('stTotal').textContent = 'Using ' + gb(list.reduce((a, x) => a + x.total, 0));
   $('stList').innerHTML = list.length ? list.map(x => `<div class="ui" style="grid-template-columns:1fr auto">
       <div><div class="job-title">${esc(x.title)}</div>
-      <div class="job-sub">${gb(x.total)} total · video ${x.has_video ? gb(x.video) : 'deleted'} · ${x.clips} clips (${x.kept} kept, ${gb(x.clips_size)})</div></div>
+      <div class="job-sub">${gb(x.total)} total · video ${x.has_video ? gb(x.video) : 'deleted'} · ${x.clips} clips (${x.kept} kept, ${gb(x.clips_size)})</div>
+      <div class="job-sub">${x.delete_at ? `🗑 Auto-deletes ${x.to_review || x.waiting_upload ? 'kept clips' : 'everything'} in <span data-del-at="${x.delete_at}">${left(x.delete_at)}</span>${x.to_review ? ` · ${x.to_review} clip(s) still to review` : ''}${x.waiting_upload ? ` · ${x.waiting_upload} waiting to upload` : ''}` : x.to_review ? `${x.to_review} clip(s) still to review` : ''}</div></div>
       <div class="job-actions" style="margin:0">
         ${x.has_video ? `<button class="btn sm" data-free="${esc(x.folder)}" title="Delete the downloaded video and audio, keep clips">Free space</button>` : ''}
         <button class="btn sm" data-del="${esc(x.folder)}" style="color:#ff8a8d">Delete everything</button></div></div>`).join('')
