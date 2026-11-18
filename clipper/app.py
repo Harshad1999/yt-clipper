@@ -137,6 +137,29 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     return self._redirect("/#youtube")
             if path == "/api/youtube":
                 return self._send(200, {**yt.status(), **uploads.state()})
+            if path == "/api/search":
+                from .youtube import NotConnected, QuotaError, search
+                qs = {k: v[0] for k, v in q.items()}
+                text = (qs.get("q") or "").strip()
+                if not text:
+                    return self._send(400, {"error": "Type a topic to search for."})
+                if not yt.connected():
+                    return self._send(400, {"error": "Connect YouTube first (YouTube section below)."})
+                try:
+                    days = int(qs.get("days") or 0)
+                except ValueError:
+                    days = 0
+                order = qs.get("order") if qs.get("order") in ("relevance", "viewCount", "date") else "relevance"
+                length = qs.get("len") if qs.get("len") in ("long", "medium", "any") else "long"
+                lang = qs.get("lang") if qs.get("lang") in ("hi", "en", "mr") else ""
+                try:
+                    res = search(yt, text, qs.get("cc", "1") == "1", length, lang, days, order, qs.get("page", ""))
+                except (NotConnected, QuotaError, RuntimeError) as e:
+                    return self._send(400, {"error": str(e)})
+                done = {p.name.split("_")[0].removeprefix("Youtube-") for p in work.iterdir() if p.is_dir()}
+                for it in res["items"]:
+                    it["clipped"] = it["id"] in done
+                return self._send(200, res)
             if path == "/api/streams":
                 return self._send(200, _streams(work))
             if path == "/api/clips":

@@ -22,6 +22,9 @@ HYPE_PATTERNS = [
     # Hinglish (romanised)
     r"\bbhai\b", r"\barre+\b", r"\bkya\b", r"\babe+\b", r"\bbhaag\w*", r"\bmar gay\w*", r"\bpagal\b",
     r"\bbas\b", r"\bchal\b",
+    # Marathi (romanised + Devanagari)
+    r"\bbhau\b", r"\bkay\b", r"\bnako\b", r"baap ?re", r"lay bhari", r"\bvedya\b", r"\bekdum\b",
+    r"भाऊ", r"काय", r"बापरे", r"लय भारी", r"वेड्या", r"एकदम",
     # Hindi (Devanagari)
     r"भाई", r"अरे", r"क्या", r"भाग", r"मर गय", r"पागल", r"अबे",
 ]

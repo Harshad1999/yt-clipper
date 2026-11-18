@@ -61,6 +61,8 @@ def detect_language(wav_path: Path, model: str, samples: int = 6) -> str | None:
     if not used:
         return None
     avg = {k: v / used for k, v in total.items()}
+    if avg.get("mr", 0) >= 0.2:  # Marathi is checked first: Marathi speech also scores some Hindi
+        return "mr"
     if avg.get("hi", 0) >= 0.12:
         return "hi"
     return max(avg, key=avg.get)

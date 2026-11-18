@@ -16,7 +16,7 @@ WINDOW = 240      # seconds of transcript per LLM call
 OVERLAP = 45      # so a moment on a window edge isn't cut in half
 LEAD, TAIL = 0.3, 0.8  # small padding: breath before, reaction after
 
-SYSTEM = """You are an expert YouTube Shorts editor. You receive a timestamped transcript chunk from a livestream or video (it may be in Hindi/Hinglish, English, or a mix).
+SYSTEM = """You are an expert YouTube Shorts editor. You receive a timestamped transcript chunk from a livestream or video (it may be in Hindi/Hinglish, Marathi, English, or a mix).
 Each line is: [id] mm:ss text. Lines ending with 🔥 had loud reactions or chat spikes (something exciting may have happened on screen).
 
 Find moments that work as a STANDALONE Short of {min_len}-{max_len} seconds (use the timestamps to check the length).
@@ -30,7 +30,7 @@ Be a strict judge. Score 1-10 for how likely the Short goes viral: most ordinary
 
 Reply with ONLY a JSON array, no other text. Each item:
 {{"start": <first line id>, "end": <last line id>, "title": "<catchy hook title, max 60 characters>", "why": "<max 12 words, in English>", "score": <1-10>}}
-Title language: if the speaker talks Hindi/Hinglish, write the title in Hinglish using ENGLISH letters (e.g. "Bhai ne seedha goli chala di 😂"), never Devanagari. Otherwise use the speaker's language.
+Title language: if the speaker talks Hindi/Hinglish or Marathi, write the title in that language using ENGLISH letters (e.g. Hindi: "Bhai ne seedha goli chala di 😂", Marathi: "Bhau ne direct goli maarli 😂"), never Devanagari. Otherwise use the speaker's language.
 At most 3 items. Reply [] if nothing is good enough."""
 
 
@@ -165,7 +165,7 @@ def pick(transcript: dict, scores: dict[str, np.ndarray], count: int = 15, min_l
         peak = lo + int(np.argmax(total[lo:min(hi, n)])) if hi <= n and hi > lo else lo
         if re.search(r"[\u0900-\u097F]", c["title"]):  # Devanagari slipped through: romanise it
             try:
-                fixed = llm.ask("Rewrite this YouTube Shorts title in Hinglish using only English (Latin) letters. "
+                fixed = llm.ask("Rewrite this YouTube Shorts title in the same language (Hindi/Marathi) using only English (Latin) letters. "
                                 "Keep it catchy, max 60 characters, keep emojis. Reply with the title only.",
                                 c["title"], max_tokens=60)
                 fixed = re.sub(r"<think>.*?</think>", "", fixed, flags=re.S).strip().strip('"').splitlines()[0]

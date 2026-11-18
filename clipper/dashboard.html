@@ -95,6 +95,22 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
 .pause{background:rgba(229,72,77,.12);color:#ff8a8d;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
 .up-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px}
 .acts .y{background:#c4302b}
+.find-form{display:grid;grid-template-columns:2fr repeat(5,minmax(110px,1fr)) auto;gap:10px;align-items:end;margin-bottom:12px}
+@media (max-width:1100px){.find-form{grid-template-columns:1fr 1fr 1fr}}
+@media (max-width:600px){.find-form{grid-template-columns:1fr}}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.vcard{background:var(--panel2);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.vthumb{position:relative;aspect-ratio:16/9;background:#000}
+.vthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.vdur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font-size:11px;font-weight:700;padding:2px 6px;border-radius:5px}
+.vbody{padding:10px;display:flex;flex-direction:column;gap:6px;flex:1}
+.vtitle{font-weight:600;font-size:13px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vmeta{color:var(--muted);font-size:12px}
+.vtags{display:flex;gap:6px;flex-wrap:wrap}
+.b-cc{background:rgba(47,191,113,.15);color:var(--keep)} .b-std{background:rgba(229,72,77,.15);color:#ff8a8d} .b-clipped{background:#2a2e37;color:#c9cdd8}
+.vacts{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:auto}
+.vacts .go{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:8px;font-weight:700;cursor:pointer}
+.vacts .go:disabled{opacity:.6;cursor:default}
 </style>
 </head>
 <body>
@@ -129,7 +145,7 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
         </div>
         <div class="row2">
           <div class="field"><label for="language">Language</label>
-            <select id="language"><option value="">Auto-detect</option><option value="en">English</option><option value="hi">Hindi</option></select></div>
+            <select id="language"><option value="">Auto-detect</option><option value="hi">Hindi / Hinglish</option><option value="mr">Marathi</option><option value="en">English</option></select></div>
           <div class="field"><label for="speed">Transcription</label>
             <select id="speed"><option value="best">Best captions</option><option value="fast">Faster (3x)</option></select></div>
         </div>
@@ -172,6 +188,22 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
       <div class="jobs" id="jobs"></div>
     </section>
   </div>
+
+  <section class="card" id="find">
+    <div class="yt-head"><h2>Find videos to clip</h2><span class="chip">Only shows videos YouTube marks Creative Commons (CC BY)</span></div>
+    <form class="find-form" id="findForm">
+      <div><label for="fq">Topic</label><input type="text" id="fq" placeholder="e.g. GTA 6 funny moments, tech podcast hindi"></div>
+      <div><label for="flang">Language</label><select id="flang"><option value="">Any</option><option value="hi">Hindi</option><option value="mr">Marathi</option><option value="en">English</option></select></div>
+      <div><label for="flen">Length</label><select id="flen"><option value="long">Over 20 min</option><option value="medium">4–20 min</option><option value="any">Any</option></select></div>
+      <div><label for="fdays">Uploaded</label><select id="fdays"><option value="0">Any time</option><option value="7">Last week</option><option value="30">Last month</option><option value="365">Last year</option></select></div>
+      <div><label for="forder">Sort by</label><select id="forder"><option value="relevance">Best match</option><option value="viewCount">Most views</option><option value="date">Newest</option></select></div>
+      <div><label for="fcc">License</label><select id="fcc"><option value="1">Creative Commons only</option><option value="0">All (risky)</option></select></div>
+      <button class="btn primary" id="fgo" type="submit" style="width:auto;padding:10px 18px">Search</button>
+    </form>
+    <div class="err" id="fErr"></div>
+    <div class="vgrid" id="fResults"></div>
+    <div style="text-align:center;margin-top:12px"><button class="btn" id="fMore" hidden>Load more</button></div>
+  </section>
 
   <section class="card" id="youtube">
     <div class="yt-head"><h2>YouTube</h2><div id="ytChan"></div></div>
@@ -444,6 +476,53 @@ async function clean(folder, mode){
   catch (x) { $('stErr').style.color = ''; $('stErr').textContent = x.message; }
   loadStorage(); loadClips();
 }
+
+// ---------- find videos ----------
+let findNext = '';
+const fmtDur = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
+const fmtViews = n => n >= 1e6 ? (n/1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'K' : String(n);
+async function findVideos(more){
+  $('fErr').textContent = '';
+  if (!more) { $('fResults').innerHTML = '<div class="empty" style="grid-column:1/-1">Searching…</div>'; findNext = ''; }
+  const qs = new URLSearchParams({q: $('fq').value, lang: $('flang').value, len: $('flen').value, days: $('fdays').value,
+    order: $('forder').value, cc: $('fcc').value, page: more ? findNext : ''});
+  let res;
+  try { res = await api('/api/search?' + qs); }
+  catch (x) { $('fErr').textContent = x.message; if (!more) $('fResults').innerHTML = ''; return; }
+  if (!more) $('fResults').innerHTML = '';
+  if (!more && !res.items.length) $('fResults').innerHTML = '<div class="empty" style="grid-column:1/-1">No matching videos. Try a broader topic, “Any time”, or a different length.</div>';
+  for (const v of res.items) {
+    const el = document.createElement('div'); el.className = 'vcard';
+    el.innerHTML = `<div class="vthumb">${v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : ''}<span class="vdur">${fmtDur(v.duration)}</span></div>
+      <div class="vbody"><div class="vtitle"></div><div class="vmeta"></div>
+        <div class="vtags">${v.license === 'creativeCommon' ? '<span class="badge b-cc">CC BY · verified</span>' : '<span class="badge b-std">Standard license</span>'}${v.reupload ? '<span class="badge b-std" title="Looks like a compilation of someone else\'s content. The uploader may not own it, so the CC license may not be valid.">Possible re-upload</span>' : ''}${v.clipped ? '<span class="badge b-clipped">Already clipped</span>' : ''}</div>
+        <div class="vacts"><button class="go">Make clips</button><a class="btn sm" href="${esc(v.url)}" target="_blank" rel="noopener">Watch</a></div></div>`;
+    el.querySelector('.vtitle').textContent = v.title;
+    el.querySelector('.vtitle').title = v.title;
+    el.querySelector('.vmeta').textContent = `${v.channel} · ${fmtViews(v.views)} views · ${new Date(v.published).toLocaleDateString()}`;
+    el.querySelector('.go').onclick = async e => {
+      let end = $('end').value;
+      if (!end && !$('start').value && v.duration > 5400) {
+        if (!confirm(`This video is ${fmtDur(v.duration)} long. Clip only the first 90 minutes? (Cancel = whole video)`)) end = '';
+        else end = '1:30:00';
+      }
+      e.target.disabled = true;
+      try {
+        await api('/api/jobs', {
+          source: v.url, start: $('start').value, end, count: $('count').value, layout: $('layout').value,
+          preset: $('preset').value, language: $('flang').value || $('language').value, speed: $('speed').value,
+          hashtags: $('hashtags').value, chat: $('chat').checked, picker: $('picker').value, cleanup: $('cleanup').checked,
+        });
+        e.target.textContent = 'Added to Jobs ✓'; loadJobs();
+      } catch (x) { e.target.disabled = false; $('fErr').textContent = x.message; }
+    };
+    $('fResults').appendChild(el);
+  }
+  findNext = res.next; $('fMore').hidden = !findNext;
+}
+$('findForm').onsubmit = e => { e.preventDefault(); findVideos(false); };
+$('fMore').onclick = () => findVideos(true);
+$('fcc').onchange = () => { if ($('fcc').value === '0') $('fErr').textContent = 'Standard-license videos belong to their creators. Clipping them without permission can get your channel copyright strikes.'; else $('fErr').textContent = ''; };
 
 // ---------- settings ----------
 api('/api/settings').then(st => { $('cookies').value = st.cookies_browser || ''; });

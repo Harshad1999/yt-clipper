@@ -58,7 +58,7 @@ def build_args(opts: dict, presets: dict, settings: dict | None = None) -> list[
     args += ["--layout", layout]
     lang = opts.get("language") or ""
     if lang:
-        if lang not in ("en", "hi"):
+        if lang not in ("en", "hi", "mr"):
             raise ValueError("Unknown language.")
         args += ["--language", lang]
     args += ["--model", MODELS.get(opts.get("speed") or "best", MODELS["best"])]

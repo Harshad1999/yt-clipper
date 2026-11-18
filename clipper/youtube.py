@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -159,3 +160,90 @@ class YouTube:
                 raise QuotaError(f"YouTube limit reached ({reason}).") from e
             raise RuntimeError(f"YouTube error {e.status_code}: {reason or e.reason}") from e
         return resp["id"]
+
+
+# ---------------- search ----------------
+_DUR_RE = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
+
+
+def _iso_dur(s: str) -> int:
+    m = _DUR_RE.fullmatch(s or "")
+    if not m:
+        return 0
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + se
+
+
+_COMPILATION = re.compile(r"\b(moments?|compilation|highlights?|best of|funniest|clips?|reacts?|reaction|"
+                          r"top \d+|fails?)\b", re.I)
+
+
+def _looks_reupload(title: str, channel: str) -> bool:
+    """Compilations of someone else's content are the classic 'CC but not theirs to license' case."""
+    if not _COMPILATION.search(title):
+        return False
+    words = set(re.findall(r"[a-z0-9]{3,}", channel.lower()))
+    leading = re.findall(r"[A-Za-z0-9]{3,}", title)[:3]  # 'xQc HILARIOUS GTA...' -> creator named first
+    return not any(w.lower() in words for w in leading)
+
+
+def search(yt: "YouTube", q: str, cc_only: bool = True, length: str = "long", lang: str = "",
+           days: int = 0, order: str = "relevance", page: str = "") -> dict:
+    """Search YouTube and return verified details. Creative Commons is checked per video, not trusted
+    from the search filter alone."""
+    from datetime import timedelta
+
+    from googleapiclient.errors import HttpError
+
+    svc = yt._service()
+    params = {"part": "snippet", "type": "video", "q": q[:200], "maxResults": 25, "order": order,
+              "safeSearch": "none"}
+    if cc_only:
+        params["videoLicense"] = "creativeCommon"
+    if length in ("long", "medium", "short"):
+        params["videoDuration"] = length
+    if lang:
+        params["relevanceLanguage"] = lang
+    if days:
+        after = datetime.now(timezone.utc) - timedelta(days=days)
+        params["publishedAfter"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if page:
+        params["pageToken"] = page
+    try:
+        res = svc.search().list(**params).execute()
+        ids = [it["id"]["videoId"] for it in res.get("items", []) if it.get("id", {}).get("videoId")]
+        details = svc.videos().list(part="snippet,status,contentDetails,statistics", id=",".join(ids),
+                                    maxResults=50).execute() if ids else {"items": []}
+    except HttpError as e:
+        reason = ""
+        try:
+            reason = json.loads(e.content)["error"]["errors"][0]["reason"]
+        except Exception:  # noqa: BLE001
+            pass
+        if reason in ("quotaExceeded", "dailyLimitExceeded"):
+            raise QuotaError("Daily YouTube search limit reached. It resets at midnight Pacific time.") from e
+        raise RuntimeError(f"YouTube search failed ({reason or e.status_code}).") from e
+    by_id = {v["id"]: v for v in details.get("items", [])}
+    out = []
+    for vid in ids:
+        v = by_id.get(vid)
+        if not v:
+            continue
+        sn, st = v["snippet"], v.get("status", {})
+        if sn.get("liveBroadcastContent") in ("live", "upcoming"):
+            continue
+        lic = st.get("license")
+        if cc_only and lic != "creativeCommon":
+            continue
+        thumbs = sn.get("thumbnails") or {}
+        title = sn.get("title") or ""
+        out.append({
+            "reupload": _looks_reupload(title, sn.get("channelTitle") or ""),
+            "id": vid, "url": f"https://www.youtube.com/watch?v={vid}", "title": sn.get("title"),
+            "channel": sn.get("channelTitle"), "published": sn.get("publishedAt"),
+            "thumb": (thumbs.get("medium") or thumbs.get("high") or thumbs.get("default") or {}).get("url"),
+            "duration": _iso_dur(v.get("contentDetails", {}).get("duration", "")),
+            "views": int(v.get("statistics", {}).get("viewCount", 0) or 0),
+            "license": lic, "lang": sn.get("defaultAudioLanguage") or sn.get("defaultLanguage") or "",
+        })
+    return {"items": out, "next": res.get("nextPageToken", "")}
