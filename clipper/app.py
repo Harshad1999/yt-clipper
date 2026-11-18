@@ -339,6 +339,9 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                     return self._send(200, uploads.reschedule())
                 except NotConnected as e:
                     return self._send(400, {"error": str(e)})
+            if path == "/api/youtube/prioritize":
+                ids = [str(x) for x in (data.get("ids") or [])][:500]
+                return self._send(200, {"moved": uploads.prioritize(ids)})
             if path == "/api/youtube/resume":
                 uploads.resume()
                 return self._send(200, {"ok": True})

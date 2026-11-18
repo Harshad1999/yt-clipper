@@ -142,7 +142,8 @@ class UploadQueue:
             fixed = [i["publish_at"] for i in self.items
                      if i["publish_at"] and i["status"] in ("scheduled", "published") and i["publish_at"] <= now + 20 * 60]
             movable = sorted((i for i in self.items if i["status"] == "scheduled" and i.get("video_id")
-                              and i["publish_at"] and i["publish_at"] > now + 20 * 60), key=lambda i: i["publish_at"])
+                              and i["publish_at"] and i["publish_at"] > now + 20 * 60),
+                             key=lambda i: (not i.get("priority"), i["publish_at"]))  # priority clips first
         moved, errors, taken = 0, [], list(fixed)
         for it in movable:
             slot = next_slot(taken, s, now)
@@ -162,6 +163,20 @@ class UploadQueue:
                 self._save()
             moved += 1
         return {"moved": moved, "checked": len(movable), "errors": errors}
+
+    def prioritize(self, ids: list[str]) -> int:
+        """Move these waiting items to the front of the upload line (in the given order) and mark them
+        priority, so a later re-space gives them the earliest publish slots."""
+        with self.lock:
+            pick = [i for k in ids for i in self.items if i["id"] == k and i["status"] in ("waiting", "failed")]
+            for it in pick:
+                self.items.remove(it)
+                it["priority"] = True
+            first_waiting = next((n for n, i in enumerate(self.items) if i["status"] in ("waiting", "failed")),
+                                 len(self.items))
+            self.items[first_waiting:first_waiting] = pick
+            self._save()
+            return len(pick)
 
     def resume(self) -> None:
         with self.lock:

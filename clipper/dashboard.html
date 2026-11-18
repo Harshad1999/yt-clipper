@@ -520,7 +520,7 @@ async function loadYT(){
       : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
       : `<span class="when">Uploaded ${it.uploaded ? fmtWhen(it.uploaded) : ''}</span>`;
     const link = it.video_id ? `<a class="btn sm" href="https://youtube.com/shorts/${esc(it.video_id)}" target="_blank" rel="noopener">Open</a>` : '';
-    const acts = `${link}${it.status === 'failed' || (it.status === 'waiting' && it.error) ? `<button class="btn sm" data-retry="${it.id}">Try again</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
+    const acts = `${link}${it.status === 'failed' || (it.status === 'waiting' && it.error) ? `<button class="btn sm" data-retry="${it.id}">Try again</button>` : ''}${it.status === 'waiting' ? `<button class="btn sm" data-next="${it.id}" title="Move to the front of the upload line">Upload next</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
     return `<div class="ui"><span class="badge b-${it.status}">${UPLABEL[it.status].replace('Upload ','')}</span>
       <div><input data-title="${it.id}" value="${esc(it.title)}" maxlength="100" ${editable ? '' : 'disabled'} title="${editable ? 'Click to edit the title' : ''}">${when}</div>
       <div class="job-actions" style="margin:0">${acts}</div></div>`;
@@ -528,6 +528,7 @@ async function loadYT(){
   box.querySelectorAll('[data-title]').forEach(i => i.onchange = async () => {
     try { await api(`/api/youtube/item/${i.dataset.title}`, {title: i.value}); } catch (x) { $('ytErr').textContent = x.message; }
   });
+  box.querySelectorAll('[data-next]').forEach(b => b.onclick = () => api('/api/youtube/prioritize', {ids:[b.dataset.next]}).then(loadYT));
   box.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.retry}`, {retry:true}).then(loadYT));
   box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.rm}`, {remove:true}).then(() => { loadYT(); loadClips(); }));
 }
