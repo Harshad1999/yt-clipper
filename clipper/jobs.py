@@ -50,10 +50,11 @@ def build_args(opts: dict, presets: dict, settings: dict | None = None) -> list[
         if preset not in presets:
             raise ValueError(f"Unknown preset '{preset}'.")
         args += ["--preset", preset]
-        layout = "cam"
-    if layout not in ("blur", "crop", "cam"):
+        if layout not in ("cam", "camsmall"):
+            layout = "cam"
+    if layout not in ("blur", "crop", "cam", "camsmall"):
         raise ValueError("Unknown layout.")
-    if layout == "cam" and not preset:
+    if layout in ("cam", "camsmall") and not preset:
         raise ValueError("Facecam layout needs a facecam preset.")
     args += ["--layout", layout]
     lang = opts.get("language") or ""
@@ -71,6 +72,11 @@ def build_args(opts: dict, presets: dict, settings: dict | None = None) -> list[
     browser = (settings or {}).get("cookies_browser")
     if browser in ("chrome", "safari", "firefox", "brave", "edge", "arc"):
         args += ["--cookies-browser", browser]
+    if opts.get("delete_source"):
+        args.append("--delete-source-file")
+    for key, flag in (("live_title", "--meta-title"), ("live_uploader", "--meta-uploader"), ("live_url", "--meta-url")):
+        if opts.get(key):
+            args += [flag, str(opts[key])[:300]]
     if opts.get("cleanup", True):
         args.append("--cleanup")
     tags = (opts.get("hashtags") or "").strip()

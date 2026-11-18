@@ -79,6 +79,8 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
     work = work.resolve()
     work.mkdir(exist_ok=True)
     queue = JobQueue(root, work / "jobs.json")
+    from .live import LiveManager
+    live = LiveManager(work, queue, lambda: presets(), lambda: settings(), build_args)
     yt = YouTube(root / "secrets", port)
     uploads = UploadQueue(work, yt)
 
@@ -166,6 +168,8 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 return self._send(200, _clips(work, uploads.by_clip()))
             if path == "/api/jobs":
                 return self._send(200, queue.list())
+            if path == "/api/live":
+                return self._send(200, live.list())
             if path == "/api/presets":
                 return self._send(200, presets())
             if path == "/api/settings":
@@ -242,6 +246,16 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
                 return self._send(200, queue.add(data, args))
+
+            if path == "/api/live":
+                try:
+                    return self._send(200, live.start(data))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            m = re.fullmatch(r"/api/live/([0-9a-f]{8})/(stop|remove)", path)
+            if m:
+                (live.stop if m.group(2) == "stop" else live.remove)(m.group(1))
+                return self._send(200, {"ok": True})
 
             m = re.fullmatch(r"/api/jobs/([0-9a-f]{8})/(cancel|remove|retry)", path)
             if m:

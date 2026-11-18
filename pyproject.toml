@@ -12,6 +12,9 @@ dependencies = [
     "google-auth-oauthlib>=1.5.0",
     "google-auth-httplib2>=0.4.4",
     "mlx-lm>=0.32.2",
+    "mflux>=0.24.0",
+    "mlx-audio>=0.5.9",
+    "misaki[en]>=0.9.4",
 ]
 
 [project.scripts]

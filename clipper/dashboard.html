@@ -128,17 +128,23 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
           <label for="source">Video link (YouTube / Twitch VOD) or file path</label>
           <input type="text" id="source" placeholder="https://www.twitch.tv/videos/…" required>
         </div>
-        <div class="row3">
+        <label class="check" style="margin-top:0"><input type="checkbox" id="isLive"> 🔴 This is a <b>live</b> stream: clip it while it’s live</label>
+        <div class="row2" id="liveOpts" hidden>
+          <div class="field"><label for="chunkMin">Make clips every (minutes)</label><input type="number" id="chunkMin" value="20" min="5" max="60"></div>
+          <div class="field"><label for="maxHours">Stop after (hours)</label><input type="number" id="maxHours" value="4" min="0.5" max="12" step="0.5"></div>
+        </div>
+        <div class="row3" id="vodOpts">
           <div class="field"><label for="start">Start (optional)</label><input type="text" id="start" placeholder="1:00:00"></div>
           <div class="field"><label for="end">End (optional)</label><input type="text" id="end" placeholder="2:30:00"></div>
-          <div class="field"><label for="count">Clips</label><input type="number" id="count" value="10" min="1" max="50"></div>
         </div>
+        <div class="field"><label for="count" id="countLabel">Clips</label><input type="number" id="count" value="10" min="1" max="50"></div>
         <div class="row2">
           <div class="field"><label for="layout">Layout</label>
             <select id="layout">
               <option value="blur">Blurred background</option>
               <option value="crop">Centre crop (fills screen)</option>
-              <option value="cam">Facecam on top</option>
+              <option value="cam">Facecam on top (big cam)</option>
+              <option value="camsmall">Facecam on top (compact, big gameplay)</option>
             </select></div>
           <div class="field"><label for="preset">Facecam preset</label>
             <select id="preset"><option value="">None</option></select></div>
@@ -185,6 +191,7 @@ summary{cursor:pointer;color:var(--muted);font-size:13px}
 
     <section class="card">
       <h2>Jobs</h2>
+      <div class="jobs" id="liveBox" style="margin-bottom:10px;max-height:none"></div>
       <div class="jobs" id="jobs"></div>
     </section>
   </div>
@@ -278,12 +285,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const ago = t => { const s = Date.now()/1000 - t; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s/60)+' min ago' : Math.floor(s/3600)+' h ago'; };
 
 // ---------- form ----------
-$('preset').onchange = () => { if ($('preset').value) $('layout').value = 'cam'; };
-$('layout').onchange = () => { if ($('layout').value !== 'cam') $('preset').value = ''; };
+$('preset').onchange = () => { if ($('preset').value && !$('layout').value.startsWith('cam')) $('layout').value = 'cam'; };
+$('layout').onchange = () => { if (!$('layout').value.startsWith('cam')) $('preset').value = ''; };
+$('isLive').onchange = () => {
+  const on = $('isLive').checked;
+  $('liveOpts').hidden = !on; $('vodOpts').hidden = on;
+  $('countLabel').textContent = on ? 'Clips per batch' : 'Clips';
+  if (on && +$('count').value > 5) $('count').value = 3;
+  $('go').textContent = on ? 'Start live clipping' : 'Make clips';
+};
 $('form').onsubmit = async e => {
   e.preventDefault(); $('err').textContent = ''; $('go').disabled = true;
   try {
-    await api('/api/jobs', {
+    await api($('isLive').checked ? '/api/live' : '/api/jobs', {
+      chunk_min: $('chunkMin').value, max_hours: $('maxHours').value,
       source: $('source').value, start: $('start').value, end: $('end').value, count: $('count').value,
       layout: $('layout').value, preset: $('preset').value, language: $('language').value,
       speed: $('speed').value, hashtags: $('hashtags').value, chat: $('chat').checked, picker: $('picker').value, cleanup: $('cleanup').checked,
@@ -313,6 +328,23 @@ $('pSave').onclick = async () => {
     ['pName','px','py','pw','ph'].forEach(i => $(i).value = ''); renderPresets();
   } catch (x) { $('pErr').textContent = x.message; }
 };
+
+// ---------- live ----------
+async function loadLive(){
+  let list; try { list = await api('/api/live'); } catch { return; }
+  $('liveBox').innerHTML = list.map(w => {
+    const active = w.status === 'recording' || w.status === 'starting';
+    const pct = active && w.chunk_started ? Math.min(100, Math.round((Date.now()/1000 - w.chunk_started) / (w.chunk_min*60) * 100)) : 0;
+    return `<div class="job ${active ? 'running' : w.status === 'error' ? 'failed' : 'done'}">
+      <div class="job-top"><div><div class="job-title">${esc(w.label)}</div>
+        <div class="job-sub">${esc(w.detail)} · ${w.batches} batch(es) sent to clipping</div></div>
+        <span class="badge ${active ? 'b-failed' : 'b-queued'}">${active ? '● LIVE' : esc(w.status)}</span></div>
+      ${active ? `<div class="bar"><i style="width:${pct}%;background:#e5484d"></i></div>` : ''}
+      <div class="job-actions">${active ? `<button class="btn sm" data-lstop="${w.id}">Stop</button>` : `<button class="btn sm" data-lrm="${w.id}">Remove</button>`}</div></div>`;
+  }).join('');
+  $('liveBox').querySelectorAll('[data-lstop]').forEach(b => b.onclick = () => { if (confirm('Stop recording? The part recorded so far will still be clipped.')) api(`/api/live/${b.dataset.lstop}/stop`, {}).then(loadLive); });
+  $('liveBox').querySelectorAll('[data-lrm]').forEach(b => b.onclick = () => api(`/api/live/${b.dataset.lrm}/remove`, {}).then(loadLive));
+}
 
 // ---------- jobs ----------
 async function loadJobs(){
@@ -535,6 +567,7 @@ $('cookies').onchange = () => api('/api/settings', {cookies_browser: $('cookies'
 // ---------- boot ----------
 api('/api/presets').then(p => { presets = p; renderPresets(); });
 loadJobs(); setInterval(loadJobs, 1500);
+loadLive(); setInterval(loadLive, 3000);
 loadYT(); setInterval(loadYT, 3000);
 loadStorage(); setInterval(loadStorage, 15000);
 if (location.hash === '#youtube') setTimeout(() => $('youtube').scrollIntoView({behavior:'smooth'}), 300);

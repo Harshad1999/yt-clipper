@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -33,7 +34,9 @@ def _prepare(args) -> tuple[Path, dict]:
     src = Path(args.source).expanduser()
     if src.exists():
         vid = "file-" + re.sub(r"[^A-Za-z0-9_-]", "_", src.stem)
-        info = {"title": src.stem}
+        if src.resolve().is_relative_to(WORK.resolve()) and src.parent.name.startswith("live_"):
+            vid = f"{src.parent.name}_{src.stem}"  # live batches: keep folders unique per stream
+        info = {"title": args.meta_title or src.stem, "uploader": args.meta_uploader, "webpage_url": args.meta_url}
         d = WORK / vid
         d.mkdir(parents=True, exist_ok=True)
         video = d / "source.mp4"
@@ -93,8 +96,8 @@ def cmd_run(args) -> None:
         cam = _parse_cam(args.cam)
         args.layout = args.layout or "cam"
     layout = args.layout or "blur"
-    if layout == "cam" and not cam:
-        raise SystemExit("layout 'cam' needs --cam x,y,w,h or --preset NAME")
+    if layout in ("cam", "camsmall") and not cam:
+        raise SystemExit(f"layout '{layout}' needs --cam x,y,w,h or --preset NAME")
 
     t0 = time.time()
     d, info = _prepare(args)
@@ -125,6 +128,7 @@ def cmd_run(args) -> None:
     tools.save_json(d / "highlights.json", moments)
     if not moments:
         print("  no stand-out moments found (stream may be too short or too flat)")
+        _finish(args, d)
         return
     print(f"  {len(moments)} moments" + (" (using chat)" if chat else " (no chat data)"))
 
@@ -162,11 +166,23 @@ def cmd_run(args) -> None:
             "uploader": info.get("uploader"), "url": info.get("webpage_url") or info.get("url"),
         })
         part.replace(out)  # metadata first, then the video appears
+    _finish(args, d)
+    print(f"\nDone in {(time.time() - t0) / 60:.1f} min -> {clips}")
+    print("Review them in the dashboard:  uv run clipper app")
+
+
+def _finish(args, d: Path) -> None:
+    """Post-run cleanup, also on runs that found nothing (so long live sessions don't fill the disk)."""
+    if args.delete_source_file:
+        src = Path(args.source).expanduser()
+        if src.is_file() and src.resolve().is_relative_to(WORK.resolve()):  # only files we recorded ourselves
+            src.unlink()
+            print("  deleted the recorded live batch")
     if args.cleanup:
         freed = free_space(d)
         print(f"  deleted the downloaded video and audio ({freed / 1e9:.2f} GB freed; clips kept)")
-    print(f"\nDone in {(time.time() - t0) / 60:.1f} min -> {clips}")
-    print("Review them in the dashboard:  uv run clipper app")
+    if args.delete_source_file and not any((d / "clips").glob("**/*.mp4")):
+        shutil.rmtree(d, ignore_errors=True)  # live batch with nothing worth clipping: leave no trace
 
 
 def free_space(d: Path) -> int:
@@ -232,7 +248,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--start", help="only use the stream from this time (e.g. 1:30:00)")
     r.add_argument("--end", help="...until this time (e.g. 3:00:00)")
     r.add_argument("--count", type=int, default=15, help="how many clips to make (default 15)")
-    r.add_argument("--layout", choices=["blur", "crop", "cam"],
+    r.add_argument("--layout", choices=["blur", "crop", "cam", "camsmall"],
                    help="blur: full frame over blurred bg (default) | crop: centre crop | cam: facecam top + gameplay")
     r.add_argument("--cam", help="facecam box as fractions x,y,w,h (implies --layout cam)")
     r.add_argument("--preset", help="use a saved streamer preset (see: clipper preset)")
@@ -248,6 +264,10 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--hashtags", default="#shorts #KadakClips")
     r.add_argument("--cookies-browser", choices=["chrome", "safari", "firefox", "brave", "edge", "arc"],
                    help="use this browser's YouTube login (fixes 'confirm you're not a bot')")
+    r.add_argument("--delete-source-file", action="store_true", help=argparse.SUPPRESS)
+    r.add_argument("--meta-title", help=argparse.SUPPRESS)
+    r.add_argument("--meta-uploader", help=argparse.SUPPRESS)
+    r.add_argument("--meta-url", help=argparse.SUPPRESS)
     r.add_argument("--cleanup", action="store_true",
                    help="delete the downloaded video + audio after clips are made (clips are kept)")
     r.set_defaults(fn=cmd_run)
