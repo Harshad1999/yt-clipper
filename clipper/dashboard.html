@@ -294,6 +294,7 @@ textarea:focus{border-color:var(--accent)}
         <label class="check"><input type="checkbox" id="sDel"> Delete local files once a clip is public on YouTube,
           <select id="sDelH" style="width:auto;padding:3px 8px;margin-left:4px"><option value="0">right away</option><option value="1">after 1 hour</option><option value="24">after 1 day</option><option value="168">after 7 days</option></select></label>
       </div>
+      <div class="job-actions" style="margin:-4px 0 12px"><button class="btn sm" id="ytResched">Re-space scheduled videos with this gap</button><span class="hint" id="ytReschedMsg" style="margin:0 0 0 6px"></span></div>
       <div id="ytPause"></div>
       <div class="uq" id="ytQueue"></div>
     </div>
@@ -530,6 +531,13 @@ async function loadYT(){
   box.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.retry}`, {retry:true}).then(loadYT));
   box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => api(`/api/youtube/item/${b.dataset.rm}`, {remove:true}).then(() => { loadYT(); loadClips(); }));
 }
+$('ytResched').onclick = async () => {
+  if (!yt.can_manage) { $('ytReschedMsg').textContent = 'Needs one more permission: click Disconnect (top right of this card), then Connect YouTube again.'; return; }
+  $('ytResched').disabled = true; $('ytReschedMsg').textContent = 'Rescheduling…';
+  try { const r = await api('/api/youtube/reschedule', {}); $('ytReschedMsg').textContent = `Moved ${r.moved} of ${r.checked} scheduled videos.` + (r.errors.length ? ' Problems: ' + r.errors.join('; ') : ''); loadYT(); }
+  catch (x) { $('ytReschedMsg').textContent = x.message; }
+  $('ytResched').disabled = false;
+};
 $('ytFile').onchange = async () => {
   const f = $('ytFile').files[0]; if (!f) return;
   try { await api('/api/youtube/client', JSON.parse(await f.text())); $('ytErr').textContent = ''; }

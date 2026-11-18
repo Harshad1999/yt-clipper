@@ -134,6 +134,35 @@ class UploadQueue:
             removed.append(name + "/")
         return removed
 
+    def reschedule(self) -> dict:
+        """Re-space every not-yet-public scheduled video using the current gap / daily cap / hours."""
+        now = time.time()
+        with self.lock:
+            s = dict(self.settings)
+            fixed = [i["publish_at"] for i in self.items
+                     if i["publish_at"] and i["status"] in ("scheduled", "published") and i["publish_at"] <= now + 20 * 60]
+            movable = sorted((i for i in self.items if i["status"] == "scheduled" and i.get("video_id")
+                              and i["publish_at"] and i["publish_at"] > now + 20 * 60), key=lambda i: i["publish_at"])
+        moved, errors, taken = 0, [], list(fixed)
+        for it in movable:
+            slot = next_slot(taken, s, now)
+            taken.append(slot)
+            if abs(slot - it["publish_at"]) < 60:
+                continue
+            try:
+                self.yt.set_publish_at(it["video_id"], slot)
+            except NotConnected:
+                raise
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{it['title'][:40]}: {str(e)[:120]}")
+                taken[-1] = it["publish_at"]
+                continue
+            with self.lock:
+                it["publish_at"] = slot
+                self._save()
+            moved += 1
+        return {"moved": moved, "checked": len(movable), "errors": errors}
+
     def resume(self) -> None:
         with self.lock:
             self.paused_until = 0.0

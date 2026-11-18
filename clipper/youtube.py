@@ -15,7 +15,10 @@ os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    # needed only to change publish times of already-uploaded videos (YouTube has no narrower scope)
+    "https://www.googleapis.com/auth/youtube",
 ]
+MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube"
 
 
 class NotConnected(Exception):
@@ -55,10 +58,16 @@ class YouTube:
     def connected(self) -> bool:
         return self.token_file.exists()
 
+    def can_manage(self) -> bool:
+        try:
+            return MANAGE_SCOPE in (json.loads(self.token_file.read_text()).get("scopes") or [])
+        except (OSError, ValueError):
+            return False
+
     def status(self) -> dict:
         ch = json.loads(self.channel_file.read_text()) if self.channel_file.exists() else None
         return {"configured": self.configured(), "connected": self.connected(), "channel": ch,
-                "error": self.last_error}
+                "error": self.last_error, "can_manage": self.can_manage()}
 
     # ---------------- OAuth ----------------
     def auth_url(self) -> str:
@@ -98,7 +107,8 @@ class YouTube:
 
         if not self.token_file.exists():
             raise NotConnected("YouTube isn't connected.")
-        creds = Credentials.from_authorized_user_file(str(self.token_file), SCOPES)
+        granted = json.loads(self.token_file.read_text()).get("scopes") or SCOPES
+        creds = Credentials.from_authorized_user_file(str(self.token_file), granted)
         if not creds.valid:
             try:
                 creds.refresh(Request())
@@ -126,6 +136,22 @@ class YouTube:
             "id": items[0]["id"], "title": sn.get("title"),
             "thumb": ((sn.get("thumbnails") or {}).get("default") or {}).get("url"),
         }))
+
+    def set_publish_at(self, video_id: str, publish_at: float) -> None:
+        """Move a scheduled (still private) video to a new publish time, keeping its other status fields."""
+        if not self.can_manage():
+            raise NotConnected("Reconnect YouTube to allow rescheduling (Disconnect, then Connect YouTube).")
+        svc = self._service()
+        res = svc.videos().list(part="status", id=video_id).execute()
+        if not res.get("items"):
+            raise RuntimeError("Video not found on YouTube (deleted?).")
+        st = res["items"][0]["status"]
+        if st.get("privacyStatus") != "private" or not st.get("publishAt"):
+            raise RuntimeError("Already public (or not scheduled), so it can't be moved.")
+        keep = {k: st[k] for k in ("privacyStatus", "license", "embeddable", "publicStatsViewable",
+                                     "selfDeclaredMadeForKids", "containsSyntheticMedia") if k in st}
+        keep["publishAt"] = datetime.fromtimestamp(publish_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        svc.videos().update(part="status", body={"id": video_id, "status": keep}).execute()
 
     # ---------------- upload ----------------
     def upload(self, path: Path, title: str, description: str, tags: list[str], category: str,
