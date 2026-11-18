@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--picker", choices=["smart", "fast"], default="smart",
                    help="smart: local AI reads the transcript for complete moments (default) | fast: loudness/chat only")
     r.add_argument("--llm", default="mlx-community/Qwen3-8B-4bit", help="local model for the smart picker")
-    r.add_argument("--hashtags", default="#GTA6 #shorts #gaming")
+    r.add_argument("--hashtags", default="#shorts #KadakClips")
     r.add_argument("--cookies-browser", choices=["chrome", "safari", "firefox", "brave", "edge", "arc"],
                    help="use this browser's YouTube login (fixes 'confirm you're not a bot')")
     r.add_argument("--cleanup", action="store_true",
