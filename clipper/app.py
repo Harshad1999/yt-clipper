@@ -342,6 +342,11 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
             if path == "/api/youtube/prioritize":
                 ids = [str(x) for x in (data.get("ids") or [])][:500]
                 return self._send(200, {"moved": uploads.prioritize(ids)})
+            if path == "/api/youtube/sync":
+                try:
+                    return self._send(200, {"changed": uploads.sync()})
+                except Exception as e:  # noqa: BLE001
+                    return self._send(400, {"error": str(e)[:200]})
             if path == "/api/youtube/resume":
                 uploads.resume()
                 return self._send(200, {"ok": True})
@@ -404,8 +409,15 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
     import time as _time
 
     def _janitor():
+        n = 0
         while True:
             _time.sleep(60)
+            n += 1
+            if n % 10 == 1:  # every ~10 minutes: match YouTube's real status
+                try:
+                    uploads.sync()
+                except Exception as e:  # noqa: BLE001
+                    print(f"YouTube sync error: {e}")
             try:
                 gone = uploads.janitor(queue.busy)
                 if gone:

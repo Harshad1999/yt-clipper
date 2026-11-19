@@ -88,7 +88,7 @@ class UploadQueue:
         if it["status"] == "scheduled":
             return it.get("publish_at")
         if it["status"] == "published":
-            return it.get("uploaded")
+            return it.get("publish_at") or it.get("uploaded")
         return None  # waiting / failed / private: never auto-deleted
 
     def delete_at(self, it: dict) -> float | None:
@@ -134,7 +134,41 @@ class UploadQueue:
             removed.append(name + "/")
         return removed
 
+    def sync(self) -> int:
+        """Make local state match YouTube (e.g. videos made public by hand in Studio, or deleted there)."""
+        with self.lock:
+            ids = [i["video_id"] for i in self.items if i.get("video_id") and i["status"] in ("scheduled", "published", "private")]
+        if not ids or not self.yt.connected():
+            return 0
+        real = self.yt.statuses(ids)
+        changed = 0
+        with self.lock:
+            for it in self.items:
+                r = real.get(it.get("video_id") or "")
+                if it.get("video_id") not in ids:
+                    continue
+                if r is None:
+                    if it["status"] != "removed":
+                        it["status"], it["error"], changed = "removed", "Deleted on YouTube", changed + 1
+                    continue
+                it["views"] = r["views"]
+                if r["privacy"] == "public" and it["status"] != "published":
+                    it["status"], it["uploaded"] = "published", r["published"] or it.get("uploaded")
+                    it["publish_at"] = r["published"] or it.get("publish_at")
+                    changed += 1
+                elif r["privacy"] == "private" and r["publish_at"] and abs((it.get("publish_at") or 0) - r["publish_at"]) > 60:
+                    it["status"], it["publish_at"] = "scheduled", r["publish_at"]
+                    changed += 1
+                elif r["privacy"] == "private" and not r["publish_at"] and it["status"] != "private":
+                    it["status"], changed = "private", changed + 1
+            self._save()
+        return changed
+
     def reschedule(self) -> dict:
+        try:
+            self.sync()
+        except Exception:  # noqa: BLE001
+            pass
         """Re-space every not-yet-public scheduled video using the current gap / daily cap / hours."""
         now = time.time()
         with self.lock:

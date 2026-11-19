@@ -137,6 +137,23 @@ class YouTube:
             "thumb": ((sn.get("thumbnails") or {}).get("default") or {}).get("url"),
         }))
 
+    def statuses(self, video_ids: list[str]) -> dict:
+        """{video_id: {'privacy', 'publish_at' (epoch|None), 'published' (epoch|None), 'views'}}; missing = deleted."""
+        out = {}
+        svc = self._service()
+        for k in range(0, len(video_ids), 50):
+            res = svc.videos().list(part="status,snippet,statistics", id=",".join(video_ids[k:k + 50])).execute()
+            for v in res.get("items", []):
+                st, sn = v.get("status", {}), v.get("snippet", {})
+
+                def ts(x):
+                    return datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp() if x else None
+
+                out[v["id"]] = {"privacy": st.get("privacyStatus"), "publish_at": ts(st.get("publishAt")),
+                                "published": ts(sn.get("publishedAt")),
+                                "views": int(v.get("statistics", {}).get("viewCount", 0) or 0)}
+        return out
+
     def set_publish_at(self, video_id: str, publish_at: float) -> None:
         """Move a scheduled (still private) video to a new publish time, keeping its other status fields."""
         if not self.can_manage():

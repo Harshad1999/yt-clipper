@@ -485,7 +485,7 @@ setInterval(() => document.querySelectorAll('[data-del-at]').forEach(el => { el.
 
 // ---------- youtube ----------
 let yt = {connected:false}, settingsLoaded = false;
-const UPLABEL = {waiting:'Upload queued', uploading:'Uploading', scheduled:'Scheduled', published:'On YouTube', private:'Private on YouTube', failed:'Upload failed'};
+const UPLABEL = {waiting:'Upload queued', uploading:'Uploading', scheduled:'Scheduled', published:'Public', private:'Private on YouTube', failed:'Upload failed', removed:'Deleted on YouTube'};
 const fmtWhen = t => new Date(t*1000).toLocaleString([], {weekday:'short', hour:'2-digit', minute:'2-digit'});
 async function loadYT(){
   const wasConnected = yt.connected;
@@ -518,7 +518,8 @@ async function loadYT(){
       : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}${it.local_deleted ? ' · local copy deleted' : yt.settings.auto_delete ? ` · local copy deletes in <span data-del-at="${it.publish_at + yt.settings.delete_after_h*3600}">${left(it.publish_at + yt.settings.delete_after_h*3600)}</span>` : ''}</span>`
       : it.status === 'waiting' ? `<span class="when${it.error ? ' err' : ''}">${esc(it.error) || 'Uploads in a moment'}</span>`
       : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
-      : `<span class="when">Uploaded ${it.uploaded ? fmtWhen(it.uploaded) : ''}</span>`;
+      : it.status === 'published' ? `<span class="when">Public since ${fmtWhen(it.publish_at || it.uploaded)}${it.views != null ? ` · ${fmtViews(it.views)} views` : ''}${it.local_deleted ? ' · local copy deleted' : yt.settings.auto_delete ? ` · local copy deletes in <span data-del-at="${(it.publish_at || it.uploaded) + yt.settings.delete_after_h*3600}">${left((it.publish_at || it.uploaded) + yt.settings.delete_after_h*3600)}</span>` : ''}</span>`
+      : `<span class="when">${esc(it.error || '')}</span>`;
     const link = it.video_id ? `<a class="btn sm" href="https://youtube.com/shorts/${esc(it.video_id)}" target="_blank" rel="noopener">Open</a>` : '';
     const acts = `${link}${it.status === 'failed' || (it.status === 'waiting' && it.error) ? `<button class="btn sm" data-retry="${it.id}">Try again</button>` : ''}${it.status === 'waiting' ? `<button class="btn sm" data-next="${it.id}" title="Move to the front of the upload line">Upload next</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
     return `<div class="ui"><span class="badge b-${it.status}">${UPLABEL[it.status].replace('Upload ','')}</span>
