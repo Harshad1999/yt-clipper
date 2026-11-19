@@ -315,8 +315,19 @@ class UploadQueue:
             except QuotaError as e:
                 with self.lock:
                     it["status"], it["publish_at"], it["error"] = "waiting", None, str(e)
-                    self.paused_until = time.time() + 6 * 3600
-                    self.pause_reason = f"{e} Uploads paused for 6 hours."
+                    now = time.time()
+                    recent = [i["uploaded"] for i in self.items if i.get("uploaded") and i["uploaded"] > now - 86400]
+                    if "uploadLimitExceeded" in str(e) and recent:
+                        # YouTube's per-channel limit is a rolling 24 h window: retry when the oldest recent
+                        # upload drops out of it, instead of guessing.
+                        self.paused_until = max(now + 15 * 60, min(recent) + 86400 + 5 * 60)
+                        when = datetime.fromtimestamp(self.paused_until).strftime("%a %H:%M")
+                        self.pause_reason = (f"YouTube's daily upload limit for this channel is reached "
+                                             f"({len(recent)} uploads in the last 24 h). Next try {when}, when the "
+                                             f"oldest of those leaves YouTube's 24-hour window.")
+                    else:
+                        self.paused_until = now + 6 * 3600
+                        self.pause_reason = f"{e} Uploads paused for 6 hours."
                     self._save()
                 continue
             except NotConnected as e:
