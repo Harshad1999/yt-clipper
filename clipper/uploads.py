@@ -153,7 +153,7 @@ class UploadQueue:
                     continue
                 it["views"] = r["views"]
                 if r["privacy"] == "public" and it["status"] != "published":
-                    it["status"], it["uploaded"] = "published", r["published"] or it.get("uploaded")
+                    it["status"] = "published"  # keep "uploaded": the 24 h upload-limit timer depends on it
                     it["publish_at"] = r["published"] or it.get("publish_at")
                     changed += 1
                 elif r["privacy"] == "private" and r["publish_at"] and abs((it.get("publish_at") or 0) - r["publish_at"]) > 60:
