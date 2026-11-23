@@ -25,8 +25,8 @@ DEFAULT_SETTINGS = {
     "auto_queue": True,      # tapping Keep adds the clip to the queue
     "category": "20",        # 20 Gaming, 24 Entertainment, 22 People & Blogs, 17 Sports
     "credit": True,          # add "Credit: <channel> <link>" to description
-    "auto_delete": True,     # delete local files once a clip is public on YouTube
-    "delete_after_h": 1,     # ...this many hours after it went public (0 = right away)
+    "auto_delete": True,     # delete local files once a clip is uploaded to YouTube
+    "delete_after_h": 1,     # ...this many hours after the upload finished (0 = right away)
 }
 EDITABLE = {"title", "description"}
 
@@ -80,21 +80,19 @@ class UploadQueue:
     # ---------------- public API ----------------
     def state(self) -> dict:
         with self.lock:
-            return {"settings": self.settings, "items": list(reversed(self.items)),
+            items = [{**it, "delete_at": self.delete_at(it)} for it in reversed(self.items)]
+            return {"settings": self.settings, "items": items,
                     "paused_until": self.paused_until if self.paused_until > time.time() else 0,
                     "pause_reason": self.pause_reason if self.paused_until > time.time() else ""}
 
-    def public_at(self, it: dict) -> float | None:
-        if it["status"] == "scheduled":
-            return it.get("publish_at")
-        if it["status"] == "published":
-            return it.get("publish_at") or it.get("uploaded")
-        return None  # waiting / failed / private: never auto-deleted
-
     def delete_at(self, it: dict) -> float | None:
-        if not self.settings.get("auto_delete"):
+        """When the local copy goes: YouTube already has the file once the upload finished (scheduled,
+        private or public), and re-spacing / syncing only need the video id."""
+        if not self.settings.get("auto_delete") or it.get("local_deleted"):
             return None
-        t = self.public_at(it)
+        if it["status"] not in ("scheduled", "published", "private") or not it.get("video_id"):
+            return None  # waiting / uploading / failed / removed: the file is still needed (or gone)
+        t = it.get("uploaded") or it.get("publish_at") or it.get("created")
         return None if t is None else t + float(self.settings.get("delete_after_h", 1)) * 3600
 
     def by_clip(self) -> dict:
@@ -103,7 +101,7 @@ class UploadQueue:
                                  "delete_at": self.delete_at(it)} for it in self.items if not it.get("local_deleted")}
 
     def janitor(self, busy) -> list[str]:
-        """Delete local copies of clips that are public on YouTube, then whole stream folders once
+        """Delete local copies of clips already uploaded to YouTube, then whole stream folders once
         nothing in them still needs you (no clips left to review or waiting to upload)."""
         import shutil
 

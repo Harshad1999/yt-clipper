@@ -421,7 +421,7 @@ def serve(root: Path, work: Path, presets_file: Path, port: int = 8765, open_bro
             try:
                 gone = uploads.janitor(queue.busy)
                 if gone:
-                    print(f"Auto-deleted (public on YouTube): {', '.join(gone)}")
+                    print(f"Auto-deleted (uploaded to YouTube): {', '.join(gone)}")
             except Exception as e:  # noqa: BLE001
                 print(f"auto-delete error: {e}")
 
