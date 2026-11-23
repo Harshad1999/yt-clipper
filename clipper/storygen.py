@@ -1,4 +1,4 @@
-"""AI story Shorts: local LLM writes a story -> local image model draws each scene in one 2D style ->
+"""AI story / science-explainer Shorts: local LLM writes a story or a facts script -> local image model draws each scene in one 2D style ->
 local TTS narrates -> scenes get cinematic camera moves + crossfades -> captions -> 1080x1920 mp4.
 
 Everything runs on the Mac (MLX). Output lands in work/story_<id>/clips/ like any other clip, so it
@@ -26,7 +26,13 @@ STYLES = {
               "anime film background, cinematic lighting"),
     "storybook": ("2D children's storybook illustration, soft watercolor and gouache textures, warm gentle colors, "
                   "hand-painted, cozy and whimsical"),
+    # explainer looks (facts scripts instead of stories)
+    "nature": ("ultra-realistic macro nature documentary photograph, shallow depth of field, soft natural light, "
+               "creamy bokeh background, rich detail, vivid true-to-life colors, National Geographic style, cinematic"),
+    "diagram": ("clean modern 3D educational science illustration, soft studio lighting, smooth glossy shapes, "
+                "simplified anatomy, friendly pastel colors on a plain dark gradient background, textbook animation style"),
 }
+EXPLAINER_STYLES = {"nature", "diagram"}
 NO_TEXT = "No text, no letters, no words, no writing, no logos, no watermark."
 
 IMAGE_MODELS = {  # quality -> (mflux command, model repo, base model, steps)
@@ -61,8 +67,26 @@ Rules:
 Reply with ONLY this JSON, no other text:
 {{"title": "...", "character": "...", "scenes": [{{"narration": "...", "visual": "...", "move": "zoom_in"}}]}}"""
 
-TRANSLATE_PROMPT = """Translate each line into natural, simple, spoken {lang_name} the way a storyteller would say it to kids and families.
-Write it in Devanagari script only. Character names stay names: write them phonetically in Devanagari (Tuna -> ट्यूना), never translate a name as a word. Keep the meaning, mood and punchline. One output line per input line, same order, same count.
+EXPLAINER_PROMPT = """You write science explainer scripts for YouTube Shorts that people watch to the end.
+Write an English script answering: {topic}
+
+Rules:
+- Exactly {n} scenes. Each scene's narration is 1-2 spoken sentences, 14-20 words in total, never more (about 6 seconds read aloud). Explain, don't just state: say WHY or HOW, with a vivid comparison when it helps.
+- Scene 1 is the hook: ask the question in a surprising way or open with the most shocking fact. No greetings, no "in this video".
+- Each middle scene reveals ONE clear, true fact or step, building toward the answer, in simple everyday words a 12-year-old understands.
+- The last scene lands the payoff: the most mind-blowing fact or a one-line takeaway.
+- Only facts that are scientifically correct and widely accepted. No percentages or statistics unless they are textbook-famous; if a finding is uncertain say "scientists think" or "studies suggest".
+- "subject" describes the main living thing / body part to show in every picture, so it looks the same each time: species, colors, distinctive features.
+- "visual" describes what to show for that scene so it matches what is being said. EVERY scene must look clearly different - rotate between: an extreme macro of one body part (eyes, antennae, wings, mouthparts, skin...), the subject in its natural habitat, a wide establishing shot, a scientific visualization (glowing gas trail, thermal-camera colors, microscope view of cells), and a human-world moment. Never repeat a composition. Never include text, labels, arrows or writing in the picture.
+- "move" is one of: zoom_in, zoom_out, pan_left, pan_right, pan_up (vary them).
+- "title" is the question itself as a curiosity-gap YouTube Shorts title, max 60 characters.
+- "hashtags" is 4 lowercase topic hashtags without spaces (e.g. #insects #butterfly #biology #nature).
+
+Reply with ONLY this JSON, no other text:
+{{"title": "...", "subject": "...", "hashtags": ["#..."], "scenes": [{{"narration": "...", "visual": "...", "move": "zoom_in"}}]}}"""
+
+TRANSLATE_PROMPT = """Translate each line into natural, simple, spoken {lang_name} {tone}.
+Write it in Devanagari script only. Common science words people say in English (DNA, cells, hormone, oxygen) stay as they are but written in Devanagari. Character names stay names: write them phonetically in Devanagari (Tuna -> ट्यूना), never translate a name as a word. Keep the meaning, mood and punchline. One output line per input line, same order, same count.
 
 Lines:
 {lines}
@@ -70,6 +94,9 @@ Lines:
 Reply with ONLY a JSON array of {count} strings."""
 
 TITLE_PROMPT = """Write a catchy YouTube Shorts title (max 60 characters) for this story in {lang_name}, using ENGLISH letters only (like "Chotu billi ka cricket sapna 🏏"), never Devanagari. At most one emoji. Story: {story}
+Reply with the title only."""
+
+EXPLAINER_TITLE_PROMPT = """Write this YouTube Shorts title as a short, natural spoken {lang_name} question in Devanagari script (like "मच्छर आपको ही क्यों काटते हैं? 🦟"), max 55 characters, with one fitting emoji at the end: {title}
 Reply with the title only."""
 
 
@@ -83,24 +110,32 @@ def _deva_ratio(text: str) -> float:
     return sum(1 for c in letters if "\u0900" <= c <= "\u097f") / max(1, len(letters))
 
 
-def write_story(topic: str, language: str, n_scenes: int, llm_repo: str) -> dict:
+TRANSLATE_LLM = "mlx-community/gemma-3-12b-it-4bit"  # far better Hindi/Marathi than the Qwen story writer
+
+
+def write_story(topic: str, language: str, n_scenes: int, llm_repo: str, explainer: bool = False) -> dict:
     from .story import _LLM
 
-    llm = _LLM(llm_repo)
+    writer = TRANSLATE_LLM if explainer else llm_repo  # Gemma writes better-structured, more factual explainers
+    llm = _LLM(writer)
 
     def ask(prompt: str, tokens: int, system: str = "You are a creative writer who replies with strict JSON only.") -> str:
         return re.sub(r"<think>.*?</think>", "", llm.ask(system, prompt, max_tokens=tokens), flags=re.S).strip()
 
     story = None
     for attempt in range(3):
-        raw = ask(STORY_PROMPT.format(topic=topic.strip()[:400], n=n_scenes), 1800)
+        raw = ask((EXPLAINER_PROMPT if explainer else STORY_PROMPT).format(topic=topic.strip()[:400], n=n_scenes), 2200)
         a, b = raw.find("{"), raw.rfind("}")
         try:
             data = json.loads(raw[a:b + 1])
             scenes = [s for s in data.get("scenes", []) if s.get("narration") and s.get("visual")]
-            if len(scenes) >= max(3, n_scenes - 1) and data.get("character"):
-                story = {"title": str(data.get("title") or topic)[:90], "character": str(data["character"])[:400],
-                         "scenes": scenes[:n_scenes]}
+            who = data.get("subject") if explainer else data.get("character")
+            if len(scenes) >= max(3, n_scenes - 1) and who:
+                tags = data.get("hashtags") or []
+                tags = re.split(r"[\s,]+", " ".join(map(str, tags)) if isinstance(tags, list) else str(tags))
+                story = {"title": str(data.get("title") or topic)[:90], "character": str(who)[:400],
+                         "scenes": scenes[:n_scenes], "explainer": explainer,
+                         "hashtags": ["#" + re.sub(r"[^\w]", "", str(t)).lower() for t in tags if re.sub(r"[^\w]", "", str(t))][:5]}
                 break
         except (ValueError, TypeError):
             pass
@@ -109,11 +144,18 @@ def write_story(topic: str, language: str, n_scenes: int, llm_repo: str) -> dict
         raise RuntimeError("The AI couldn't write a usable story. Try rephrasing the topic.")
 
     if language != "en":
+        if writer != TRANSLATE_LLM:
+            del llm
+            _free_mlx()
+            llm = _LLM(TRANSLATE_LLM)
         name = LANG_NAMES[language]
         english = [s["narration"] for s in story["scenes"]]
         lines = "\n".join(f"{k + 1}. {t}" for k, t in enumerate(english))
         done = None
-        raw = ask(TRANSLATE_PROMPT.format(lang_name=name, lines=lines, count=len(english)), 1500,
+        tone = ("the way a popular Indian science YouTuber talks: everyday Hindustani, not bookish or Sanskrit-heavy, "
+                "using the English words Indians actually say (ब्लड ग्रुप, बॉडी, केमिकल) written in Devanagari, addressing the viewer as \"aap\", with no filler words like yaar, bhai or sach bataun to" if explainer
+                else "the way a storyteller would say it to kids and families")
+        raw = ask(TRANSLATE_PROMPT.format(lang_name=name, tone=tone, lines=lines, count=len(english)), 1500,
                   system=f"You are an expert {name} translator who replies with strict JSON only.")
         a, b = raw.find("["), raw.rfind("]")
         try:
@@ -142,10 +184,16 @@ def write_story(topic: str, language: str, n_scenes: int, llm_repo: str) -> dict
             raise RuntimeError(f"Couldn't produce {name} narration in Devanagari. Try again or use English.")
         for s, t, e in zip(story["scenes"], done, english):
             s["narration"], s["english"] = t, e
-        title = ask(TITLE_PROMPT.format(lang_name=name, story=" ".join(english)), 60, system="Reply with the title only.")
-        title = title.strip().strip('"').splitlines()[0] if title else ""
-        if title and _deva_ratio(title) < 0.2:
-            story["title"] = title[:80]
+        if explainer:  # Hindi viewers search these as Devanagari questions
+            title = ask(EXPLAINER_TITLE_PROMPT.format(lang_name=name, title=story["title"]), 80, system="Reply with the title only.")
+            title = title.strip().strip('"').splitlines()[0] if title else ""
+            if title and _deva_ratio(title) > 0.5:
+                story["title"] = title[:80]
+        else:
+            title = ask(TITLE_PROMPT.format(lang_name=name, story=" ".join(english)), 60, system="Reply with the title only.")
+            title = title.strip().strip('"').splitlines()[0] if title else ""
+            if title and _deva_ratio(title) < 0.2:
+                story["title"] = title[:80]
     del llm
     _free_mlx()
     for i, s in enumerate(story["scenes"]):
@@ -175,7 +223,11 @@ def draw_scenes(story: dict, style: str, quality: str, out: Path, seed: int) -> 
         _say(f"  scene {i}/{len(story['scenes'])}")
         if p.exists():
             continue
-        prompt = f"{STYLES[style]}. Main character: {story['character']}. Scene: {s['visual']}. Vertical 9:16 composition. {NO_TEXT}"
+        if style in EXPLAINER_STYLES:  # scene first: the shot must change every time (thermal view, microscope...)
+            prompt = (f"{s['visual']}. {STYLES[style]}. If it appears, the {story['character'].split(',')[0]} looks like: "
+                      f"{story['character']}. Vertical 9:16 composition. {NO_TEXT} No labels, no arrows.")
+        else:
+            prompt = f"{STYLES[style]}. Main character: {story['character']}. Scene: {s['visual']}. Vertical 9:16 composition. {NO_TEXT}"
         res = subprocess.run([exe, "--model", repo, "--base-model", base, "--prompt", prompt[:1500],
                               "--steps", str(steps), "--width", str(IMG_W), "--height", str(IMG_H),
                               "--seed", str(seed + i), "--output", str(p)], capture_output=True, text=True)
@@ -194,7 +246,7 @@ def _write_wav(path: Path, audio: np.ndarray, sr: int) -> None:
         w.writeframes(pcm.tobytes())
 
 
-def narrate(story: dict, language: str, voice: str, out: Path) -> list[tuple[Path, float]]:
+def narrate(story: dict, language: str, voice: str, out: Path, speed: float = 1.0) -> list[tuple[Path, float]]:
     from mlx_audio.tts.utils import load_model
 
     lang_code, female, male = VOICES[language]
@@ -204,7 +256,7 @@ def narrate(story: dict, language: str, voice: str, out: Path) -> list[tuple[Pat
         p = out / f"voice_{i:02d}.wav"
         chunks, sr = [], 24000
         for r in model.generate(text=s["narration"], voice=male if voice == "male" else female,
-                                lang_code=lang_code, speed=1.0):
+                                lang_code=lang_code, speed=speed):
             chunks.append(np.array(r.audio, dtype=np.float32))
             sr = r.sample_rate
         audio = np.concatenate(chunks) if chunks else np.zeros(sr // 2, dtype=np.float32)
@@ -315,18 +367,22 @@ def make_story(topic: str, out_dir: Path, style: str = "cartoon", language: str 
     if style not in STYLES or language not in VOICES or quality not in IMAGE_MODELS:
         raise ValueError("bad style/language/quality")
     t0 = time.time()
-    n = {30: 5, 45: 7, 60: 9}.get(length, 7)
+    explainer = style in EXPLAINER_STYLES
+    if explainer:  # explainer lines are denser, and Hindi runs ~40% longer than the English script
+        n = ({30: 4, 45: 5, 60: 6} if language != "en" else {30: 4, 45: 6, 60: 8}).get(length, 6)
+    else:
+        n = {30: 5, 45: 7, 60: 9}.get(length, 7)
     tmp = out_dir / "build"
     tmp.mkdir(parents=True, exist_ok=True)
     clips = out_dir / "clips"
     clips.mkdir(exist_ok=True)
 
-    _say("[1/5] writing the story")
+    _say("[1/5] writing the " + ("script" if explainer else "story"))
     story_file = tmp / "story.json"
     if story_file.exists():
         story = json.loads(story_file.read_text())
     else:
-        story = write_story(topic, language, n, llm_repo)
+        story = write_story(topic, language, n, llm_repo, explainer)
         story_file.write_text(json.dumps(story, ensure_ascii=False, indent=1))
     _say(f"  '{story['title']}' ({len(story['scenes'])} scenes)")
 
@@ -334,7 +390,7 @@ def make_story(topic: str, out_dir: Path, style: str = "cartoon", language: str 
     images = draw_scenes(story, style, quality, tmp, seed=random.randint(1, 10_000))
 
     _say("[3/5] recording the voice")
-    voices = narrate(story, language, voice, tmp)
+    voices = narrate(story, language, voice, tmp, speed=1.1 if explainer else 1.0)  # explainers: brisk, like fact channels
 
     _say("[4/5] animating")
     video, total = animate(images, voices, story, tmp)
@@ -345,7 +401,10 @@ def make_story(topic: str, out_dir: Path, style: str = "cartoon", language: str 
     ass = tmp / "captions.ass"
     captions.build_ass(words, 0, total, 1500, ass)
     ass_arg = str(ass).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-    name = "01_story"
+    name = "01_explainer" if explainer else "01_story"
+    tags = hashtags.split()
+    tags += [t for t in story.get("hashtags", []) if t.lower() not in {x.lower() for x in tags}]
+    hashtags = " ".join(tags)
     part, final = clips / f"{name}.mp4.part", clips / f"{name}.mp4"
     tools.run([tools.ffmpeg(), "-y", "-i", str(video), "-i", str(audio),
                "-vf", f"ass='{ass_arg}',format=yuv420p", "-map", "0:v", "-map", "1:a",
@@ -353,8 +412,8 @@ def make_story(topic: str, out_dir: Path, style: str = "cartoon", language: str 
                "-movflags", "+faststart", "-f", "mp4", str(part)])
     narration = " ".join(s["narration"] for s in story["scenes"])
     tools.save_json(final.with_suffix(".json"), {
-        "start": 0, "end": round(total, 2), "peak": 0, "score": "", "at": "AI story",
-        "title": f"AI story: {topic[:60]}", "transcript": narration, "hook": story["title"],
+        "start": 0, "end": round(total, 2), "peak": 0, "score": "", "at": "AI explainer" if explainer else "AI story",
+        "title": f"{'AI explainer' if explainer else 'AI story'}: {topic[:60]}", "transcript": narration, "hook": story["title"],
         "caption": f"{story['title']} {hashtags}".strip(), "hashtags": hashtags, "synthetic": True,
         "story": {"topic": topic, "style": style, "language": language, "voice": voice, "quality": quality},
     })

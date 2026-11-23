@@ -211,15 +211,18 @@ textarea:focus{border-color:var(--accent)}
   </div>
 
   <section class="card" id="storyCard">
-    <div class="yt-head"><h2>Create AI story video</h2><span class="chip">2D animated · runs on this Mac · marked as AI on YouTube</span></div>
+    <div class="yt-head"><h2>Create AI video</h2><span class="chip">Stories or science explainers · free, runs on this Mac · marked as AI on YouTube</span></div>
     <form id="storyForm" autocomplete="off">
       <div class="story-grid">
         <div>
-          <div class="field"><label for="sTopic">Story idea</label>
-            <textarea id="sTopic" placeholder="e.g. A lazy cat in Mumbai who secretly becomes the best street cricket player"></textarea></div>
+          <div class="field"><label for="sTopic">Story idea or science question <button class="btn sm" type="button" id="sIdea" style="margin-left:6px">💡 Suggest topic</button></label>
+            <textarea id="sTopic" placeholder="e.g. Why do mosquitoes bite some people more than others?"></textarea>
+            <p class="hint" id="sIdeaHint" style="margin:4px 0 0"></p></div>
           <div class="field"><label>Animation style</label>
             <div class="radios" role="radiogroup" aria-label="Animation style">
-              <label class="radio"><input type="radio" name="sStyle" value="cartoon" checked><span class="opt"><b>Cartoon</b><span>Flat colors, bold outlines, fun</span></span></label>
+              <label class="radio"><input type="radio" name="sStyle" value="nature" checked><span class="opt"><b>Nature explainer</b><span>Realistic macro shots · insects, birds, animals, plants</span></span></label>
+              <label class="radio"><input type="radio" name="sStyle" value="diagram"><span class="opt"><b>Science diagram</b><span>Clean 3D illustration · human body topics</span></span></label>
+              <label class="radio"><input type="radio" name="sStyle" value="cartoon"><span class="opt"><b>Cartoon</b><span>Flat colors, bold outlines, fun</span></span></label>
               <label class="radio"><input type="radio" name="sStyle" value="anime"><span class="opt"><b>Anime</b><span>Cel shading, dramatic, cinematic</span></span></label>
               <label class="radio"><input type="radio" name="sStyle" value="storybook"><span class="opt"><b>Storybook</b><span>Soft watercolor, warm, gentle</span></span></label>
             </div></div>
@@ -230,10 +233,10 @@ textarea:focus{border-color:var(--accent)}
             <div class="field"><label for="sVoice">Voice</label><select id="sVoice"><option value="female">Female</option><option value="male">Male</option></select></div>
           </div>
           <div class="row2">
-            <div class="field"><label for="sLen">Length</label><select id="sLen"><option value="30">30 seconds</option><option value="45" selected>45 seconds</option><option value="60">60 seconds</option></select></div>
+            <div class="field"><label for="sLen">Length</label><select id="sLen"><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60" selected>60 seconds</option></select></div>
             <div class="field"><label for="sQual">Drawing quality</label><select id="sQual"><option value="fast">Fast (~40 s per scene)</option><option value="best">Best (~95 s per scene)</option></select></div>
           </div>
-          <div class="field"><label for="sTags">Hashtags</label><input type="text" id="sTags" value="#shorts #KadakClips #story"></div>
+          <div class="field"><label for="sTags">Hashtags</label><input type="text" id="sTags" value="#shorts #science #hindifacts"><span class="hint" style="margin:2px 0 0;display:block">Topic hashtags (like #insects) are added automatically.</span></div>
           <button class="btn primary" id="sGo" type="submit">Create video</button>
           <div class="err" id="sErr"></div>
           <p class="hint">Takes about 5–15 minutes. It appears under Jobs, then in Clips for review. Background music: put .mp3 files in the <code>music</code> folder.</p>
@@ -291,7 +294,7 @@ textarea:focus{border-color:var(--accent)}
       <div class="toggles">
         <label class="check"><input type="checkbox" id="sAuto"> Upload automatically when I tap Keep</label>
         <label class="check"><input type="checkbox" id="sCredit"> Credit the original channel in the description</label>
-        <label class="check"><input type="checkbox" id="sDel"> Delete local files once a clip is public on YouTube,
+        <label class="check"><input type="checkbox" id="sDel"> Delete local files once a clip is uploaded to YouTube,
           <select id="sDelH" style="width:auto;padding:3px 8px;margin-left:4px"><option value="0">right away</option><option value="1">after 1 hour</option><option value="24">after 1 day</option><option value="168">after 7 days</option></select></label>
       </div>
       <div class="job-actions" style="margin:-4px 0 12px"><button class="btn sm" id="ytResched">Re-space scheduled videos with this gap</button><span class="hint" id="ytReschedMsg" style="margin:0 0 0 6px"></span></div>
@@ -454,7 +457,7 @@ function renderClips(){
     const moves = {new:[['kept','Keep','k'],['rejected','Reject','r']], kept:[['new','Undo','n'],['rejected','Reject','r']], rejected:[['new','Undo','n'],['kept','Keep','k']]}[tab];
     el.innerHTML = `<video controls preload="metadata" src="${src}#t=0.5"></video>
       <div class="body">
-        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${c.upload ? `<span class="up-badge b-${c.upload.status}">${UPLABEL[c.upload.status] || c.upload.status}</span>${c.upload.delete_at ? ` <span class="up-badge b-std" title="This local copy is deleted automatically after the clip is public" data-del-at="${c.upload.delete_at}">🗑 ${left(c.upload.delete_at)}</span>` : ''}` : esc(c.at)}</span></div>
+        <div class="meta"><span title="${esc(c.source)}">${esc(c.source)}</span><span>${c.upload ? `<span class="up-badge b-${c.upload.status}">${UPLABEL[c.upload.status] || c.upload.status}</span>${c.upload.delete_at ? ` <span class="up-badge b-std" title="This local copy is deleted automatically once it is on YouTube" data-del-at="${c.upload.delete_at}">🗑 ${left(c.upload.delete_at)}</span>` : ''}` : esc(c.at)}</span></div>
         <div class="caption">${esc(c.caption)}</div>
         <div class="acts">
           ${moves.map(([to,label,cls]) => `<button class="${cls}" data-to="${to}">${label}</button>`).join('')}
@@ -512,14 +515,16 @@ async function loadYT(){
   const box = $('ytQueue');
   if (box.contains(document.activeElement)) return; // don't clobber a title being edited
   if (!yt.items.length) { box.innerHTML = '<div class="empty">Tap <b>Keep</b> on a clip and it will be uploaded here.</div>'; return; }
+  const delNote = it => it.local_deleted ? ' · local copy deleted'
+    : it.delete_at ? ` · local copy deletes in <span data-del-at="${it.delete_at}">${left(it.delete_at)}</span>` : '';
   box.innerHTML = yt.items.map(it => {
     const editable = it.status === 'waiting' || it.status === 'failed';
     const when = it.status === 'failed' ? `<span class="when err">${esc(it.error)}</span>`
-      : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}${it.local_deleted ? ' · local copy deleted' : yt.settings.auto_delete ? ` · local copy deletes in <span data-del-at="${it.publish_at + yt.settings.delete_after_h*3600}">${left(it.publish_at + yt.settings.delete_after_h*3600)}</span>` : ''}</span>`
+      : it.status === 'scheduled' ? `<span class="when">${it.publish_at*1000 > Date.now() ? 'Goes public ' : 'Went public '}${fmtWhen(it.publish_at)}${delNote(it)}</span>`
       : it.status === 'waiting' ? `<span class="when${it.error ? ' err' : ''}">${esc(it.error) || 'Uploads in a moment'}</span>`
       : it.status === 'uploading' ? `<div class="bar"><i style="width:${Math.round(it.progress*100)}%"></i></div>`
-      : it.status === 'published' ? `<span class="when">Public since ${fmtWhen(it.publish_at || it.uploaded)}${it.views != null ? ` · ${fmtViews(it.views)} views` : ''}${it.local_deleted ? ' · local copy deleted' : yt.settings.auto_delete ? ` · local copy deletes in <span data-del-at="${(it.publish_at || it.uploaded) + yt.settings.delete_after_h*3600}">${left((it.publish_at || it.uploaded) + yt.settings.delete_after_h*3600)}</span>` : ''}</span>`
-      : `<span class="when">${esc(it.error || '')}</span>`;
+      : it.status === 'published' ? `<span class="when">Public since ${fmtWhen(it.publish_at || it.uploaded)}${it.views != null ? ` · ${fmtViews(it.views)} views` : ''}${delNote(it)}</span>`
+      : `<span class="when">${esc(it.error || '')}${it.status === 'private' ? delNote(it) : ''}</span>`;
     const link = it.video_id ? `<a class="btn sm" href="https://youtube.com/shorts/${esc(it.video_id)}" target="_blank" rel="noopener">Open</a>` : '';
     const acts = `${link}${it.status === 'failed' || (it.status === 'waiting' && it.error) ? `<button class="btn sm" data-retry="${it.id}">Try again</button>` : ''}${it.status === 'waiting' ? `<button class="btn sm" data-next="${it.id}" title="Move to the front of the upload line">Upload next</button>` : ''}${it.status !== 'uploading' ? `<button class="btn sm" data-rm="${it.id}">${it.video_id ? 'Hide' : 'Remove'}</button>` : ''}`;
     return `<div class="ui"><span class="badge b-${it.status}">${UPLABEL[it.status].replace('Upload ','')}</span>
@@ -628,6 +633,22 @@ $('fMore').onclick = () => findVideos(true);
 $('fcc').onchange = () => { if ($('fcc').value === '0') $('fErr').textContent = 'Standard-license videos belong to their creators. Clipping them without permission can get your channel copyright strikes.'; else $('fErr').textContent = ''; };
 
 // ---------- story ----------
+const IDEAS = {  // one category per weekday (0 = Sunday)
+  1: ['nature', 'Insects', ['Why does a caterpillar melt into goo before becoming a butterfly?', 'How do fireflies make light without heat?', 'Why do mosquitoes bite some people more than others?', 'How does an ant colony decide anything without a leader?', 'Why do cockroaches survive almost anything?', 'How do bees make honey?', 'Why do flies rub their hands together?']],
+  2: ['nature', 'Birds', ['How do birds migrate thousands of km without getting lost?', 'How do parrots copy human speech?', 'Why do peacocks have such big tails?', 'How do birds sleep without falling off branches?', 'Why do some birds change feather colour by season?', 'How do owls turn their heads so far?']],
+  3: ['nature', 'Animals', ['Why do snakes shed their skin?', 'How does a chameleon change colour?', 'Why do dogs have wet noses?', 'How does a lizard regrow its tail?', 'What happens inside an animal\'s body during hibernation?', 'How does a tadpole turn into a frog?']],
+  4: ['diagram', 'Human body', ['Why do we get goosebumps?', 'What actually happens when you blush?', 'Why do we yawn, and why is it contagious?', 'Why does hair turn grey?', 'How does a wound heal, step by step?', 'Why do we get hiccups?']],
+  5: ['diagram', 'Body & growing up', ['Why does a boy\'s voice break during puberty?', 'Why do men go bald more often than women?', 'How testosterone changes over a man\'s life', 'The menstrual cycle explained simply', 'How a baby grows in the womb, month by month', 'What happens to the body during menopause?']],
+  6: ['nature', 'Plants', ['Why do leaves change colour?', 'How does a seed know which way is up?', 'Why do sunflowers follow the sun?', 'How do Venus flytraps catch insects?', 'Why does touch-me-not (lajwanti) close its leaves?']],
+  0: ['nature', 'Viewer requests', ['Answer a question from your comments', 'How do spiders make silk stronger than steel?', 'Why do moths fly towards light?']],
+};
+let ideaN = 0;
+$('sIdea').onclick = () => {
+  const [style, cat, list] = IDEAS[new Date().getDay()];
+  $('sTopic').value = list[(new Date().getDate() + ideaN++) % list.length];
+  document.querySelector(`input[name=sStyle][value=${style}]`).checked = true;
+  $('sIdeaHint').textContent = `Today is ${cat} day. Click again for another idea.`;
+};
 $('storyForm').onsubmit = async e => {
   e.preventDefault(); $('sErr').textContent = ''; $('sGo').disabled = true;
   try {

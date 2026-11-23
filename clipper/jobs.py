@@ -101,7 +101,7 @@ def build_story_args(opts: dict) -> list[str]:
         length = int(opts.get("length") or 45)
     except ValueError:
         length = 45
-    if style not in ("cartoon", "anime", "storybook") or lang not in ("en", "hi", "mr") \
+    if style not in ("cartoon", "anime", "storybook", "nature", "diagram") or lang not in ("en", "hi", "mr") \
             or voice not in ("female", "male") or quality not in ("fast", "best") or length not in (30, 45, 60):
         raise ValueError("Invalid story options.")
     args = ["story", topic[:400], "--style", style, "--language", lang, "--length", str(length),

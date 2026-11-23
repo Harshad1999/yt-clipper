@@ -205,7 +205,8 @@ def cmd_story(args) -> None:
     tools.check_ffmpeg_has_subtitles()
     d = WORK / f"story_{args.id or uuid.uuid4().hex[:8]}"
     d.mkdir(parents=True, exist_ok=True)
-    tools.save_json(d / "info.json", {"title": f"AI story: {args.topic[:80]}", "url": None})
+    kind = "AI explainer" if args.style in ("nature", "diagram") else "AI story"
+    tools.save_json(d / "info.json", {"title": f"{kind}: {args.topic[:80]}", "url": None})
     try:
         storygen.make_story(args.topic, d, style=args.style, language=args.language, length=args.length,
                             voice=args.voice, quality=args.quality, hashtags=args.hashtags,
@@ -289,9 +290,9 @@ def main(argv: list[str] | None = None) -> None:
                    help="delete the downloaded video + audio after clips are made (clips are kept)")
     r.set_defaults(fn=cmd_run)
 
-    g = sub.add_parser("story", help="generate an AI 2D-animated story Short")
+    g = sub.add_parser("story", help="generate an AI story Short, or a science explainer (--style nature/diagram)")
     g.add_argument("topic")
-    g.add_argument("--style", choices=["cartoon", "anime", "storybook"], default="cartoon")
+    g.add_argument("--style", choices=["cartoon", "anime", "storybook", "nature", "diagram"], default="cartoon")
     g.add_argument("--language", choices=["en", "hi", "mr"], default="en")
     g.add_argument("--length", type=int, choices=[30, 45, 60], default=45)
     g.add_argument("--voice", choices=["female", "male"], default="female")
